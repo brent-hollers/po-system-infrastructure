@@ -1479,25 +1479,28 @@
     let DEPT_ACCOUNTS = {};
     let ALL_ACCOUNTS  = [];
 
-  async function loadAccounts() {
-    try {
-      const res  = await fetch('https://api.purchases.smaschool.org/webhook/get-accounts');
-      const rows = await res.json();
+async function loadAccounts() {
+  try {
+    const res  = await fetch('https://api.purchases.smaschool.org/webhook/get-accounts');
+    const data = await res.json();
+    
+    // Unwrap — n8n returns [{accounts: [...]}]
+    const rows = data[0].accounts;
 
-      rows.forEach(row => {
-        const dept = (row['Department'] || '').trim();
-        const acct = (row['Account Code'] || '').trim();
-        if (!dept || !acct) return;
-        if (!DEPT_ACCOUNTS[dept]) DEPT_ACCOUNTS[dept] = [];
-        DEPT_ACCOUNTS[dept].push(acct);
-      });
+    rows.forEach(row => {
+      const dept = (row['Department'] || '').trim();
+      const acct = (row['Account Code'] || '').trim();
+      if (!dept || !acct) return;
+      if (!DEPT_ACCOUNTS[dept]) DEPT_ACCOUNTS[dept] = [];
+      DEPT_ACCOUNTS[dept].push(acct);
+    });
 
-      ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
-    } catch (e) {
-      console.warn('Could not load account codes:', e);
-    }
+    ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
+    console.log('Accounts loaded:', ALL_ACCOUNTS.length);
+  } catch (e) {
+    console.warn('Could not load account codes:', e);
   }
-
+}
   //const ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
 
   /* ── Split-accounts toggle ──────────────────────────────────────── */
