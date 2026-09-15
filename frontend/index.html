@@ -1169,7 +1169,7 @@
   }
 
   /* ── Department → Account mapping ──────────────────────────────── */
-  const DEPT_ACCOUNTS = {
+ /* const DEPT_ACCOUNTS = {
     'Administration': [
       '7135.031.00.20.00S — Printing & Stationery',
       '7220.031.10.20.00S — Co-Curricular Events/Field Trips LS',
@@ -1475,8 +1475,30 @@
       '7115.031.23.10.00S — Instructional Materials - Theology',
     ],
   };
+*/
+    let DEPT_ACCOUNTS = {};
+    let ALL_ACCOUNTS  = [];
 
-  const ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
+  async function loadAccounts() {
+    try {
+      const res  = await fetch('https://api.purchases.smaschool.org/webhook/get-accounts');
+      const rows = await res.json();
+
+      rows.forEach(row => {
+        const dept = (row['Department'] || '').trim();
+        const acct = (row['Account Code'] || '').trim();
+        if (!dept || !acct) return;
+        if (!DEPT_ACCOUNTS[dept]) DEPT_ACCOUNTS[dept] = [];
+        DEPT_ACCOUNTS[dept].push(acct);
+      });
+
+      ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
+    } catch (e) {
+      console.warn('Could not load account codes:', e);
+    }
+  }
+
+  //const ALL_ACCOUNTS = Object.values(DEPT_ACCOUNTS).flat();
 
   /* ── Split-accounts toggle ──────────────────────────────────────── */
   function toggleSplitMode() {
@@ -1551,7 +1573,7 @@
   /* ── Init ───────────────────────────────────────────────────────── */
   addItem();
   loadVendors();
-
+  loadAccounts();
   //Personal funds receipt requirement
   document.getElementById('personal-funds').addEventListener('change', function() {
   const hint = document.getElementById('invoice-hint');
