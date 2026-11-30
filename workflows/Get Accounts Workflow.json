@@ -1,0 +1,148 @@
+{
+  "name": "Get Accounts Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "get-accounts",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "https://purchases.smaschool.org"
+              },
+              {
+                "name": "Access-Control-Allow-Methods",
+                "value": "GET, OPTIONS"
+              },
+              {
+                "name": "Access-Control-Allow-Headers",
+                "value": "Content-Type"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f7c9a097-c51f-4335-af3a-6c4ad15d393e",
+      "name": "Webhook",
+      "webhookId": "77eb2d41-8a89-456b-85f4-f92c1d1cbd9b"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Code').all().map(i => i.json)) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        656,
+        0
+      ],
+      "id": "e4ed93a2-53c6-4712-a0c7-70a0b688e329",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1RI6LOG6Up8Tie9In0yP4hCycU6dR_KG7r_OAnEVj8mA",
+          "mode": "list",
+          "cachedResultName": "Accounts",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1RI6LOG6Up8Tie9In0yP4hCycU6dR_KG7r_OAnEVj8mA/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1RI6LOG6Up8Tie9In0yP4hCycU6dR_KG7r_OAnEVj8mA/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        208,
+        0
+      ],
+      "id": "b71f0ff8-3fc3-4359-afe0-3c0b79a92ef0",
+      "name": "Sheet - Get Account Codes",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\n\n// Skip the header row (row_number 1) and map col names\nconst accounts = rows\n  .filter(r => r.row_number > 1)\n  .map(r => ({\n    Department: r.col_1,\n    'Account Code': r.col_2\n  }));\n\nreturn [{ json: { accounts } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "83d0ca0b-3b0a-41f8-ac72-2ad842589d27",
+      "name": "Code"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get Account Codes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Account Codes": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "fd434e79-720a-4ccc-9d51-b37fb46f3f16",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e27e3c5766b2164f17826d5c561085b056d9cfb2564bac002a5bddd34a3dd309"
+  },
+  "id": "8dZxTjPp3FkeyjUU",
+  "tags": []
+}

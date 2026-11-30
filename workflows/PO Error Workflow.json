@@ -1,0 +1,65 @@
+{
+  "name": "PO Error Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d074dba7-a531-4d45-b024-4dd6a1658e60",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "sendTo": "bhollers@smaschool.org",
+        "subject": "=Workflow Error Alert: PO #{{ $json.execution.error.message }}",
+        "message": "=Workflow Name: {{ $json.workflow.name }}\n\nExecution ID: {{ $json.execution.id }}\n\nError Message: {{ $json.execution.error.message }}\n\nNode That Failed: {{ $json.execution.lastNodeExecuted }}\n\nExecution Link: [https://api.purchases.smaschool.org/workflow/](https://api.purchases.smaschool.org/workflow/){{ $json.workflow.id }}/executions/{{ $json.execution.id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "45503f11-3e77-4e94-ada8-fbcf8841b42b",
+      "name": "Send a message",
+      "webhookId": "aff83245-aae5-40b9-94cf-77741dcad031",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "4191fd5d-d140-48cc-a7c9-4722ee6b9e18",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e27e3c5766b2164f17826d5c561085b056d9cfb2564bac002a5bddd34a3dd309"
+  },
+  "id": "4W52BhpLMDDA0Oow",
+  "tags": []
+}

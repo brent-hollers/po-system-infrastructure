@@ -1,0 +1,4574 @@
+{
+  "name": "PO Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "po-submit",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2dc21c4a-46fd-4d60-b21e-aa3b1e53b57e",
+      "name": "Webhook - PO Submit",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        7104,
+        4272
+      ],
+      "webhookId": "78319d1f-2fac-4712-bf15-28e101ebe675"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\n\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2,'0');\nconst datePart = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}`;\nconst randPart = String(Math.floor(Math.random()*9000)+1000);\nconst poNumber = `PO-${datePart}-${randPart}`;\n\nconst lineItems = (body.lineItems || []).filter(i => i.description);\nconst splitAccounts = body.splitAccounts === true || body.splitAccounts === 'true';\nconst generatePO   = body.generatePO   === true || body.generatePO   === 'true';\nconst isPersonalFunds = body.personalFunds === true || body.personalFunds === 'true';\n\nconst acctHeader = splitAccounts\n  ? '<th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Account</th>'\n  : '';\n\nconst shipping = Number(body.shipping || 0);\nconst tax = Number(body.tax || 0);\n\nlet itemSummaryHtml = lineItems.map(item => {\n  const url = item.purchaseUrl ? `<a href=\"${item.purchaseUrl}\">${item.purchaseUrl}</a>` : '—';\n  const acctCell = splitAccounts ? `<td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">${item.accountCode || '—'}</td>` : '';\n  return `<tr><td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">${item.quantity}</td><td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">${item.itemNumber || '—'}</td><td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">${item.description}</td><td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">$${Number(item.unitPrice||0).toFixed(2)}</td><td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">$${Number(item.extPrice||0).toFixed(2)}</td>${acctCell}<td style=\"padding:4px 8px;border:1px solid #e5e7eb;\">${url}</td></tr>`;\n}).join('');\n\nconst cellStyle = 'padding:4px 8px;border:1px solid #e5e7eb;';\nconst extraCell = splitAccounts ? `<td style=\"${cellStyle}\"></td>` : '';\nif (shipping > 0) itemSummaryHtml += `<tr><td colspan=\"4\" style=\"${cellStyle}text-align:right;color:#6b7280;font-style:italic;\">Shipping</td><td style=\"${cellStyle}\">$${shipping.toFixed(2)}</td><td style=\"${cellStyle}\"></td>${extraCell}</tr>`;\nif (tax > 0) itemSummaryHtml += `<tr><td colspan=\"4\" style=\"${cellStyle}text-align:right;color:#6b7280;font-style:italic;\">Tax</td><td style=\"${cellStyle}\">$${tax.toFixed(2)}</td><td style=\"${cellStyle}\"></td>${extraCell}</tr>`;\n\nconst itemLinksPlain = lineItems.filter(i => i.purchaseUrl).map(i => `${i.description}: ${i.purchaseUrl}`).join('\\n');\n\nreturn [{\n  json: {\n    ...body,\n    poNumber,\n    submittedAt: now.toISOString(),\n    lineItems,\n    itemSummaryHtml,\n    acctHeader,\n    itemLinksPlain,\n    itemsJson: JSON.stringify(lineItems),\n    totalCostFormatted: `$${Number(body.totalCost||0).toFixed(2)}`,\n    isPersonalFunds,\n    splitAccounts,\n    generatePO,\n    invoiceLink: '',\n  }\n}];\n"
+      },
+      "id": "6413e0fe-07a9-4704-b95d-d48afcb245fb",
+      "name": "Prepare PO Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7312,
+        4272
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, poNumber: $('Prepare PO Data').first().json.poNumber }) }}",
+        "options": {}
+      },
+      "id": "d95cbd09-e5c1-4278-b687-9b5c5be3a9ca",
+      "name": "Respond to Frontend",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        7680,
+        4176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "has-quote",
+              "leftValue": "={{ $json.invoice && $json.invoice.data ? 'yes' : 'no' }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f7e7173e-0e06-4331-898e-9d0f50d77ba9",
+      "name": "Has Quote?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        7680,
+        4368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst invoice = item.json.invoice;\nconst buffer = Buffer.from(invoice.data, 'base64');\nconst binaryData = await this.helpers.prepareBinaryData(buffer, invoice.name, invoice.type);\nreturn [{ json: item.json, binary: { invoiceData: binaryData } }];\n"
+      },
+      "id": "6c726cf7-f145-491c-af6e-a5d93bb519b5",
+      "name": "Prepare Quote Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7904,
+        4288
+      ]
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "invoiceData",
+        "name": "={{ new Date($json.submittedAt).toISOString().split('T')[0] + ' - ' + $json.vendor.name + ' - ' + $json.submitterName + '.' + $json.invoice.name.split('.').pop() }}",
+        "driveId": {
+          "__rl": true,
+          "value": "0ALxuOG7OI3CSUk9PVA",
+          "mode": "list",
+          "cachedResultName": "Purchasing"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "16d1LkdUSzXvfyB3TEftEYySFnSjhTnBz",
+          "mode": "list",
+          "cachedResultName": "Quotes"
+        },
+        "options": {}
+      },
+      "id": "e1aac81f-5279-4611-a8a4-47965bdeb5c6",
+      "name": "Upload file",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        8128,
+        4288
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "pJ1NZN7evlds0mN9",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const driveFile = $input.first().json;\nconst poData = $('Prepare PO Data').first().json;\nreturn [{ json: { ...poData, invoiceLink: driveFile.webViewLink || '' } }];\n"
+      },
+      "id": "668e98fa-6fe0-4634-b13d-ddf120f69b11",
+      "name": "Set Quote Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8352,
+        4288
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $json.poNumber }}",
+            "Submitter Name": "={{ $json.submitterName }}",
+            "Submitter Email": "={{ $json.submitterEmail }}",
+            "Department": "={{ $json.department }}",
+            "Date Requested": "={{ $json.dateRequested }}",
+            "Date Needed": "={{ $json.dateNeeded }}",
+            "Purpose": "={{ $json.purpose }}",
+            "Account Code": "={{ $json.accountCode }}",
+            "Personal Funds": "={{ $json.isPersonalFunds ? 'Yes' : 'No' }}",
+            "Total Cost": "={{ $json.totalCostFormatted }}",
+            "Vendor Name": "={{ $json.vendor.name }}",
+            "Status": "Pending - Principal Approval",
+            "Submitted At": "={{ $json.submittedAt }}",
+            "Quote/Receipt Link": "={{ $json.invoiceLink || '' }}",
+            "Split Accounts": "={{ $('Prepare PO Data').first().json.splitAccounts ? 'Yes' : 'No' }}",
+            "Generate PO": "={{ $('Prepare PO Data').first().json.generatePO ? 'Yes' : 'No' }}",
+            "Item Summary": "={{ $json.itemSummaryHtml }}",
+            "Acct Header": "={{ $json.acctHeader }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Personal Funds",
+              "displayName": "Personal Funds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Split Accounts",
+              "displayName": "Split Accounts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Generate PO",
+              "displayName": "Generate PO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quote/Receipt Link",
+              "displayName": "Quote/Receipt Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PO Document Link",
+              "displayName": "PO Document Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitted At",
+              "displayName": "Submitted At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item Summary",
+              "displayName": "Item Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Acct Header",
+              "displayName": "Acct Header",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "30eb2e36-2855-466b-9476-ee8a59031564",
+      "name": "Sheet - Log All Requests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8576,
+        4368
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "split-check",
+              "leftValue": "={{ $('Prepare PO Data').first().json.splitAccounts ? 'yes' : 'no' }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a5e13843-e721-4c0b-8507-3ba4c4e4ff13",
+      "name": "Is split accounts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        8800,
+        4544
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Prepare PO Data').first().json;\nreturn (data.lineItems || []).map((item, idx) => ({\n  json: {\n    'PO #': data.poNumber,\n    'Line #': idx + 1,\n    'Description': item.description,\n    'Quantity': item.quantity,\n    'Unit Price': `$${Number(item.unitPrice||0).toFixed(2)}`,\n    'Ext Price': `$${Number(item.extPrice||0).toFixed(2)}`,\n    'Account Code': item.accountCode || '',\n    'Item #': item.itemNumber || '',\n    'Purchase URL': item.purchaseUrl || '',\n  }\n}));\n"
+      },
+      "id": "b5e1aa72-8e35-4be7-bf0e-f55db6b4e4b5",
+      "name": "Prepare Split Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9024,
+        4544
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 138240276,
+          "mode": "list",
+          "cachedResultName": "Split Account Detail"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $json['PO #'] }}",
+            "Line #": "={{ $json['Line #'] }}",
+            "Description": "={{ $json['Description'] }}",
+            "Quantity": "={{ $json['Quantity'] }}",
+            "Unit Price": "={{ $json['Unit Price'] }}",
+            "Ext Price": "={{ $json['Ext Price'] }}",
+            "Account Code": "={{ $json['Account Code'] }}",
+            "Item #": "={{ $json['Item #'] }}",
+            "Purchase URL": "={{ $json['Purchase URL'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Line #",
+              "displayName": "Line #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Unit Price",
+              "displayName": "Unit Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Ext Price",
+              "displayName": "Ext Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item #",
+              "displayName": "Item #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purchase URL",
+              "displayName": "Purchase URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "039ea6ce-8250-4ef3-9ca5-4dc6c86d0999",
+      "name": "Append row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        9248,
+        4544
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "clf@smaschool.org",
+        "subject": "=PO Approval Request: {{ $('Prepare PO Data').first().json.poNumber }} — {{ $('Prepare PO Data').first().json.purpose }}",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approval Request — Principal</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Cynthia,</p>\n    <p style=\"color:#374151;\">A new purchase order request requires your approval.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Prepare PO Data').first().json.poNumber }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Requested By</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.submitterName }} ({{ $('Prepare PO Data').first().json.submitterEmail }})</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.department }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.purpose }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.accountCode }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.dateNeeded }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Prepare PO Data').first().json.totalCostFormatted }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Fulfillment</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.isPersonalFunds ? 'Personal Funds (Reimbursement)' : 'Please Order' }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Prepare PO Data').first().json.itemSummaryHtml }}\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Vendor</h4>\n    <p style=\"font-size:13px;color:#374151;margin:0;\">{{ $('Prepare PO Data').first().json.vendor.name }}<br/>{{ $('Prepare PO Data').first().json.vendor.address }}<br/>{{ $('Prepare PO Data').first().json.vendor.cityStateZip }}<br/>{{ $('Prepare PO Data').first().json.vendor.phone }}</p>\n    <div style=\"margin:28px 0 8px;text-align:center;\">\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-principal?po={{ $('Prepare PO Data').first().json.poNumber }}&action=approve&email={{ $('Prepare PO Data').first().json.submitterEmail }}\" style=\"background:#166534;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;margin-right:12px;\">✓ Approve</a>\n      <a href=\"mailto:orders@smaschool.org?subject=DECLINE: {{ $('Prepare PO Data').first().json.poNumber }}&body=Please provide your reason for declining this request below:%0A%0A\" style=\"background:#991b1b;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;\">✗ Decline (Reply with Reason)</a>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "fbd3e98c-718a-4763-8b2c-0c8920b8ac1d",
+      "name": "Email - Principal",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8800,
+        4368
+      ],
+      "webhookId": "cac055f5-0f14-4f01-a389-f49a0d6acabc",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "po-approve-principal",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f6de2170-d135-4181-81ed-b162ae5e416b",
+      "name": "Webhook - Principal Approval",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        7232,
+        5136
+      ],
+      "webhookId": "principal-approval-webhook-001"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "PO #",
+              "lookupValue": "={{ $json.query.po }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4b25bc9c-53fb-453f-9fd9-19f3581e07db",
+      "name": "Sheet - Get PO Row (Principal)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7456,
+        5136
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": 0,
+            "PO #": "={{ $('Webhook - Principal Approval').first().json.query.po }}",
+            "Status": "Pending - DOO Approval"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "cdf0a385-4410-413d-b5d0-a8e110f3a9e8",
+      "name": "Sheet - Pending DOO",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8192,
+        5088
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "clf@smaschool.org",
+        "subject": "=PO Approval Request: {{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }} — Action Required",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approval Request — Director of Operations</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Mark,</p>\n    <p style=\"color:#374151;\">The following purchase order has been approved by the Principal and requires your approval.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Requested By</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Name'] }} ({{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }})</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Vendor Name'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Fulfillment</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Personal Funds'] === 'Yes' ? 'Personal Funds (Reimbursement)' : 'Please Order' }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (Principal)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (Principal)').first().json['Item Summary'] }}\n    </table>\n    {{ $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] ? '<p style=\"font-size:13px;color:#374151;margin:12px 0 0;\"><strong>Quote/Receipt:</strong> <a href=\"' + $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] + '\" style=\"color:#1a2e5a;\">View attached</a></p>' : '' }}\n    <div style=\"margin:28px 0 8px;text-align:center;\">\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=approve&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#166534;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;margin-right:12px;\">✓ Approve</a>\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=decline&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#991b1b;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;\">✗ Decline</a>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "65962cd7-365f-4fcc-8e6a-e45668365400",
+      "name": "Email - Director of Operations",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8736,
+        5088
+      ],
+      "webhookId": "d6e2d376-db38-4f56-bbf3-e2612c86e18d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Your action has been recorded.",
+        "options": {}
+      },
+      "id": "a5ac36f5-2d5f-4df1-8b80-4d03bca7ff10",
+      "name": "Respond - Principal Approved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        8960,
+        5088
+      ]
+    },
+    {
+      "parameters": {
+        "path": "po-approve-doo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2e503279-a8f1-4034-a87a-3189124195bd",
+      "name": "Webhook - DOO Approval",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        7232,
+        5568
+      ],
+      "webhookId": "doo-approval-webhook-001"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "PO #",
+              "lookupValue": "={{ $json.query.po }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "416d80e1-9237-4a5d-8e6b-1a1fe59f42bc",
+      "name": "Sheet - Get PO Row (DOO)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7456,
+        5568
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "doo-decline-check",
+              "leftValue": "={{ $('Webhook - DOO Approval').first().json.query.action }}",
+              "rightValue": "decline",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "61a33672-21cb-4a5c-a806-a95ec1307910",
+      "name": "DOO - Declined?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        7936,
+        5568
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook - DOO Approval').first().json.query.email }}",
+        "subject": "=Purchase Order {{ $('Webhook - DOO Approval').first().json.query.po }} — Declined",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Update</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Your purchase order request <strong>{{ $('Webhook - DOO Approval').first().json.query.po }}</strong> has been declined by the Director of Operations.</p>\n    <p style=\"color:#374151;\">Please see Mark Komdat for further details.</p>\n    <p style=\"font-size:11px;color:#9ca3af;margin-top:24px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "052ac02c-418e-4cf7-bb40-7214bf7b9368",
+      "name": "Email - DOO Declined to Submitter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8112,
+        5456
+      ],
+      "webhookId": "0f9a0ac0-cf03-4831-bfb8-7a5fbb133a6a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": 0,
+            "PO #": "={{ $('Webhook - DOO Approval').first().json.query.po }}",
+            "Status": "Declined by DOO"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ec7b7ef7-8353-467d-b486-1cf5f0bfa8aa",
+      "name": "Sheet - DOO Declined",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8336,
+        5456
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Your action has been recorded.",
+        "options": {}
+      },
+      "id": "7c61d059-19df-42e7-8e03-bd96103c475c",
+      "name": "Respond - DOO Declined",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        8560,
+        5456
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": 0,
+            "PO #": "={{ $('Webhook - DOO Approval').first().json.query.po }}",
+            "Status": "Approved"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ef973f17-75c7-42b4-a16d-8f442e307b5b",
+      "name": "Sheet - Approved",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8112,
+        5680
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "pf-check",
+              "leftValue": "={{ $('Sheet - Get PO Row (DOO)').first().json['Personal Funds'] }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "14a1e37b-126f-47b3-b619-d9785ec96067",
+      "name": "Personal Funds?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        8336,
+        5680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Approved - Reimbursement",
+            "row_number": 0,
+            "PO #": "={{ $('Webhook - DOO Approval').first().json.query.po }}"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "69031c8a-ae4b-4c76-96bb-5c68bca0773d",
+      "name": "Sheet - Update Status Reimbursement",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8560,
+        5568
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "pdelpilar@smaschool.org",
+        "subject": "=Reimbursement Check Needed: {{ $('Webhook - DOO Approval').first().json.query.po }}",
+        "message": "=<p>Hi Phyllis,</p>\n<p>The following reimbursement request has been approved. Please cut a check to the submitter.</p>\n<table style=\"width:100%;border-collapse:collapse;font-size:13px;margin:16px 0;\">\n  <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}</td></tr>\n  <tr><td style=\"padding:6px 0;color:#6b7280;\">Make Check To</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}</td></tr>\n  <tr><td style=\"padding:6px 0;color:#6b7280;\">Amount</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}</td></tr>\n  <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}</td></tr>\n  <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}</td></tr>\n<tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}</td></tr>\n</table>\n\n<h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n<table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n  <tr style=\"background:#f3f4f6;\">\n    <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n    <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n    <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n    <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n    <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n  </tr>\n  {{ $('Sheet - Get PO Row (DOO)').first().json['Item Summary'] }}\n</table>\n\n{{ $('Sheet - Get PO Row (DOO)').first().json['Quote/Receipt Link'] ? '<p style=\"font-size:13px;color:#374151;margin:12px 0 0;\"><strong>Receipt:</strong> <a href=\"' + $('Sheet - Get PO Row (DOO)').first().json['Quote/Receipt Link'] + '\" style=\"color:#1a2e5a;\">View attached</a></p>' : '' }}\n\n<p style=\"font-size:11px;color:#9ca3af;\">St. Mary's Academy Purchase Order System</p>",
+        "options": {}
+      },
+      "id": "fb9a7e10-9898-481a-852c-01f99f14cb2c",
+      "name": "Email Accounts Payable",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        8784,
+        5568
+      ],
+      "webhookId": "31e21ed3-829c-441e-a2de-87a268a7daad",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook - DOO Approval').first().json.query.email }}",
+        "subject": "=Purchase Order {{ $('Webhook - DOO Approval').first().json.query.po }} — Approved for Reimbursement",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approved</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Your reimbursement request <strong>{{ $('Webhook - DOO Approval').first().json.query.po }}</strong> has been fully approved.</p>\n    <p style=\"color:#374151;\">Please submit your original receipts to the Business Office for reimbursement processing.</p>\n    <p style=\"font-size:11px;color:#9ca3af;margin-top:24px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "08307d63-770b-40e2-9037-d35a763a4b3d",
+      "name": "Email - Personal Funds Approval to Submitter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        9008,
+        5568
+      ],
+      "webhookId": "ff2f277b-a357-4c68-842f-b5d4ad355b6a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Your action has been recorded.",
+        "options": {}
+      },
+      "id": "937be6be-7f1c-4405-8511-c2d4a3adc76e",
+      "name": "Respond - Reimbursement Approved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        9232,
+        5568
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "gen-po-check",
+              "leftValue": "={{ $('Sheet - Get PO Row (DOO)').first().json['Generate PO'] }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "974a1565-29f0-4f12-ba68-c669619261a4",
+      "name": "Generate PO?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        8560,
+        5792
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "copy",
+        "fileId": {
+          "__rl": true,
+          "value": "1RT9AdTzccE462cjX1piVOdsf9kPafaIEHdGE2S1HizA",
+          "mode": "id"
+        },
+        "name": "={{ $('Webhook - DOO Approval').first().json.query.po }} - Purchase Order",
+        "sameFolder": false,
+        "driveId": {
+          "__rl": true,
+          "value": "0ALxuOG7OI3CSUk9PVA",
+          "mode": "id"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "1rj_DOvorNhgCLLTgGUqXe3zg9g-pzU2V",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "d70e0806-695f-4047-8964-637980c72901",
+      "name": "Copy file",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        8784,
+        5792
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "pJ1NZN7evlds0mN9",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "replaceAll",
+              "text": "{{PO_NUMBER}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{SUBMITTER_NAME}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{DEPARTMENT}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{DATE_REQUESTED}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Requested'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{DATE_NEEDED}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{PURPOSE}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{VENDOR_NAME}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{TOTAL_COST}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{ACCOUNT_CODE}}",
+              "replaceText": "={{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}"
+            }
+          ]
+        }
+      },
+      "id": "7985efd8-b78e-41fd-a6c2-7d3471fd9843",
+      "name": "Update Doc Placeholders",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        9008,
+        5792
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YQtPhJzNWbj0riu6",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.documentId }}",
+          "mode": "id"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "application/pdf"
+            }
+          },
+          "fileName": "={{ $('Webhook - DOO Approval').first().json.query.po }} - Purchase Order"
+        }
+      },
+      "id": "f9d00630-e8fb-4046-adc8-24ee5b5b21b2",
+      "name": "Export as PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        9232,
+        5792
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "pJ1NZN7evlds0mN9",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Upload File to PDF.co",
+        "binaryData": true,
+        "name": "={{ $('Copy file').first().json.name + '.pdf' }}"
+      },
+      "id": "8a120ee9-5ab5-40de-8b2b-10fa31bc07ba",
+      "name": "Upload to PDF.co",
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        9456,
+        5664
+      ],
+      "credentials": {
+        "pdfcoApi": {
+          "id": "AAhwQyEgxDRkLGic",
+          "name": "PDF.co account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Delete PDF Pages",
+        "url": "={{ $json.url }}",
+        "pages": "1",
+        "advancedOptions": {}
+      },
+      "id": "84d17f73-9dc3-4e02-a735-423f184ee768",
+      "name": "Delete Tab Page",
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        9664,
+        5648
+      ],
+      "credentials": {
+        "pdfcoApi": {
+          "id": "AAhwQyEgxDRkLGic",
+          "name": "PDF.co account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "e801047d-7bcb-4c44-acf1-c7fae95f94a1",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        9856,
+        5632
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $('Update Doc Placeholders').item.json.name }}",
+        "driveId": {
+          "__rl": true,
+          "value": "0ALxuOG7OI3CSUk9PVA",
+          "mode": "list",
+          "cachedResultName": "Purchasing",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/0ALxuOG7OI3CSUk9PVA"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "1rj_DOvorNhgCLLTgGUqXe3zg9g-pzU2V",
+          "mode": "list",
+          "cachedResultName": "Purchase Orders",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1rj_DOvorNhgCLLTgGUqXe3zg9g-pzU2V"
+        },
+        "options": {}
+      },
+      "id": "bbbc4739-5d0f-469a-aff2-4f639ea7eab4",
+      "name": "Upload Updated PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        10128,
+        5792
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "pJ1NZN7evlds0mN9",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const poRow = $('Sheet - Get PO Row (DOO)').first().json;\nconst docLink = $('Copy file').first().json.webViewLink;\nreturn [{ json: { ...poRow, poDocLink: docLink } }];\n"
+      },
+      "id": "a5578991-0ac5-4883-b110-8bf089b574f3",
+      "name": "Get PO Doc Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10352,
+        5792
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All Requests"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $('Webhook - DOO Approval').first().json.query.po }}",
+            "Status": "Approved - PO Generated",
+            "PO Document Link": "={{ $json.poDocLink }}",
+            "row_number": 0
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PO Document Link",
+              "displayName": "PO Document Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d400d3a7-7edc-4b03-ae85-634a089db196",
+      "name": "Update row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        10576,
+        5792
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Email'] }}",
+        "subject": "=Your Purchase Order {{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }} Has Been Approved",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approved</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi {{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }},</p>\n    <p style=\"color:#374151;\">Your purchase order request has been fully approved. A formal purchase order document has been generated and is linked below. You are required to submit this purchase order to the vendor.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}</td></tr>\n    </table>\n<p style=\"color:#1a2e5a;font-weight:bold;\">\n  Your Purchase Order has been generated. \n  <a href=\"{{ $('Upload Updated PDF').first().json.webViewLink }}\" style=\"color:#1a2e5a;\">Click here to view and download it.</a>\n</p>\n    <p style=\"color:#1a2e5a;font-weight:bold;\">Please submit it to the appropriate vendor.</p>\n    <p style=\"color:#6b7280;font-style:italic;\">Accounts payable has been notified of your order and you will be notified when your order arrives.</p>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "0225206f-2690-4dba-93a3-c3c8e4880c28",
+      "name": "Email - PO to Requestor",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        10624,
+        5552
+      ],
+      "webhookId": "fdb757db-b0a0-4292-8aae-e578792a374f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "pdelpilar@smaschool.org",
+        "subject": "=New Order to Place: {{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Reimbursement Request — Check Required</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Phyllis,</p>\n    <p style=\"color:#374151;\">The following reimbursement request has been approved. Please cut a check to the submitter.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Make Check To</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Amount</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (DOO)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (DOO)').first().json['Item Summary'] }}\n    </table>\n    {{ $('Sheet - Get PO Row (DOO)').first().json['Quote/Receipt Link'] ? \"<p style=\\\"font-size:13px;color:#374151;margin:12px 0 0;\\\"><strong>Receipt:</strong> <a href=\\\"\" + $('Sheet - Get PO Row (DOO)').first().json['Quote/Receipt Link'] + \"\\\" style=\\\"color:#1a2e5a;\\\">View attached</a></p>\" : \"\" }}\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "ef10f74b-aa6e-4486-97ca-188b98481c48",
+      "name": "Email - Accounts Payable",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        10592,
+        6128
+      ],
+      "webhookId": "e860b5c8-faa0-4485-98e9-ef29451bd6c4",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Your action has been recorded.",
+        "options": {}
+      },
+      "id": "cbbc9a01-ed9b-45a4-8ca3-542c214aa98f",
+      "name": "Respond - DOO Approved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        11280,
+        5776
+      ]
+    },
+    {
+      "parameters": {
+        "path": "po-ordered",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5085a2aa-1407-4d1c-a621-b721db930009",
+      "name": "Webhook - Order Placed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        7232,
+        6208
+      ],
+      "webhookId": "ec9a3012-d067-4cbf-bbdf-642ce5b18b62"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "PO #",
+              "lookupValue": "={{ $json.query.po }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0b945eb0-3acc-46b0-8ba2-4b647f6401c9",
+      "name": "Sheet - Get PO Row For Order",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7456,
+        6208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Orders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Ordered",
+            "PO #": "={{ $('Webhook - Order Placed').first().json.query.po }}",
+            "row_number": 0,
+            "Ordered At": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Item Links",
+              "displayName": "Item Links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Approved At",
+              "displayName": "Approved At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Ordered At",
+              "displayName": "Ordered At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NOTE: FOR STATUS ENTER Received, System will automatically move received orders over daily",
+              "displayName": "NOTE: FOR STATUS ENTER Received, System will automatically move received orders over daily",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "177ea917-ef33-4abe-b878-57c7c9d84c73",
+      "name": "Sheet - Add to Active Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7680,
+        6208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": 0,
+            "PO #": "={{ $('Webhook - Order Placed').first().json.query.po }}",
+            "Status": "Ordered"
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "cd154e48-362e-40e4-ba62-80c598e87ad7",
+      "name": "Sheet - Update All Requests Ordered",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7904,
+        6208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook - Order Placed').first().json.query.email }}",
+        "subject": "=Purchase Order {{ $('Webhook - Order Placed').first().json.query.po }} — Approved & Ordered",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approved &amp; Placed</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Your purchase order <strong>{{ $('Webhook - Order Placed').first().json.query.po }}</strong> has been approved and the order has been placed by Accounts Payable.</p>\n    <p style=\"color:#374151;\">You will be notified once the items have arrived.</p>\n    <p style=\"font-size:11px;color:#9ca3af;margin-top:24px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "20f11eaf-59fb-4e94-b0b4-aba2354974db",
+      "name": "Email - Order Placed Confirmation to Submitter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8336,
+        6128
+      ],
+      "webhookId": "e77c3650-8a42-4076-bb2c-8c38c0cf0faa",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Your action has been recorded.",
+        "options": {}
+      },
+      "id": "a6f5f743-e177-43ed-aee8-e2d14ce8db64",
+      "name": "Respond - Order Placed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        8128,
+        6320
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "4d55758d-4161-4209-8376-8c31d1fc117e",
+      "name": "Schedule - Check Received",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        7232,
+        6528
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Orders",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Received"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b6dcf784-cb6f-4284-a33f-67193339f2e5",
+      "name": "Sheet - Get Received Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7456,
+        6528
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "has-rows",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "55d710bc-af8d-41f0-8486-12d93a730005",
+      "name": "Any Received?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        7680,
+        6528
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Orders",
+          "mode": "name"
+        },
+        "startIndex": "={{ $json.row_number }}"
+      },
+      "id": "c1c4d344-530c-4e7e-b203-471dec2dfbc4",
+      "name": "Sheet - Delete from Active Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7920,
+        6432
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Completed Orders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $json['PO #'] }}",
+            "Submitter Name": "={{ $json['Submitter Name'] }}",
+            "Submitter Email": "={{ $json['Submitter Email'] }}",
+            "Department": "={{ $json['Department'] }}",
+            "Date Requested": "={{ $json['Date Requested'] }}",
+            "Date Needed": "={{ $json['Date Needed'] }}",
+            "Purpose": "={{ $json['Purpose'] }}",
+            "Account Code": "={{ $json['Account Code'] }}",
+            "Total Cost": "={{ $json['Total Cost'] }}",
+            "Vendor Name": "={{ $json['Vendor Name'] }}",
+            "Item Links": "={{ $json['Item Links'] }}",
+            "Approved At": "={{ $json['Approved At'] }}",
+            "Ordered At": "={{ $json['Ordered At'] }}",
+            "Received At": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item Links",
+              "displayName": "Item Links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approved At",
+              "displayName": "Approved At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Ordered At",
+              "displayName": "Ordered At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Received At",
+              "displayName": "Received At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "02cd56fb-bcc3-4d0d-becd-ce683d094b06",
+      "name": "Sheet - Move to Completed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7920,
+        6624
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook - Order Placed').first().json.query.email }}",
+        "subject": "=Purchase Order {{ $('Webhook - Order Placed').first().json.query.po }} — Delivered",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Your Purchase Has Arrived!</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Your purchase order <strong>{{ $('Webhook - Order Placed').first().json.query.po }}</strong> has been received. Please come to the front office to collect your items.</p>\n    <p style=\"font-size:11px;color:#9ca3af;margin-top:24px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "c4b242dd-a946-4d63-a6a1-c380b87718b8",
+      "name": "Email - Order Placed Confirmation to Submitter1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8192,
+        6544
+      ],
+      "webhookId": "35df392b-9e2a-496f-8a95-b709b6513e13",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "pdelpilar@smaschool.org",
+        "subject": "=New Order to Place: {{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order — No Action Required</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Phyllis,</p>\n    <p style=\"color:#374151;\">The following purchase order has been approved and a formal PO document has been generated and sent directly to the requestor. <strong>No action is required on your part.</strong></p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Requested By</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }} ({{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Email'] }})</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (DOO)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (DOO)').first().json['Item Summary'] }}\n    </table>\n    <div style=\"margin:20px 0 8px;padding:14px 16px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;text-align:center;\">\n      <p style=\"color:#166534;font-weight:600;margin:0;font-size:14px;\">✓ PO document has been sent to {{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}</p>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "13e25cfb-c825-4331-8d91-38304eacc8a8",
+      "name": "Email - Accounts Payable1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        10960,
+        5792
+      ],
+      "webhookId": "e860b5c8-faa0-4485-98e9-ef29451bd6c4",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "441c9657-a7fd-4a01-98c4-4ae6c95923a6",
+              "leftValue": "={{ $json['Status'] }}",
+              "rightValue": "=Pending - DOO Approval",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        7664,
+        5568
+      ],
+      "id": "0b762edc-53bf-4caa-99d5-0b25608d7e96",
+      "name": "Checking for duplicate clicks - DOO"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "441c9657-a7fd-4a01-98c4-4ae6c95923a6",
+              "leftValue": "={{ $json['Status'] }}",
+              "rightValue": "=Pending - Principal Approval",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        7696,
+        5120
+      ],
+      "id": "c0eac41d-573b-477d-8ba3-7438bbfad91d",
+      "name": "Checking for duplicate clicks - Principal"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare PO Data').first().json.submitterEmail }}",
+        "subject": "=Purchase Order Request Received: {{ $('Prepare PO Data').first().json.poNumber }}",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Request — Received</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi {{ $('Prepare PO Data').first().json.submitterName }},</p>\n    <p style=\"color:#374151;\">Your purchase order request has been received and is pending approval. You will be notified by email once a decision has been made.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Prepare PO Data').first().json.poNumber }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.department }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.purpose }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.accountCode }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.dateNeeded }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Prepare PO Data').first().json.totalCostFormatted }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.vendor.name }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Fulfillment</td><td style=\"padding:6px 0;\">{{ $('Prepare PO Data').first().json.isPersonalFunds ? 'Personal Funds (Reimbursement)' : 'Please Order' }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Submitted At</td><td style=\"padding:6px 0;\">{{ new Date($('Prepare PO Data').first().json.submittedAt).toLocaleString('en-US', {dateStyle:'long', timeStyle:'short'}) }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Prepare PO Data').first().json.acctHeader }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Prepare PO Data').first().json.itemSummaryHtml }}\n    </table>\n    <div style=\"margin:20px 0 8px;padding:14px 16px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;\">\n      <p style=\"color:#92400e;margin:0;font-size:13px;\">Your request is currently <strong>Pending Principal Approval</strong>. No further action is required from you at this time.</p>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        7680,
+        4016
+      ],
+      "id": "75c696d6-54b1-4f54-ae07-6e8f604cf2f2",
+      "name": "Send a message",
+      "webhookId": "50f3dd4b-4245-41c9-aefd-6d39c4d7c0c3",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "e7c67835-a315-4b1b-b2c9-cb50f6564c4e",
+      "name": "Schedule - Monday 7AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        5904,
+        3808
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All Requests",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "2b0f8ec7-c7f4-4a73-b03b-665dd17f2813",
+      "name": "Sheet - Get All Requests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6128,
+        3808
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 523890739,
+          "mode": "list",
+          "cachedResultName": "Active Orders",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=523890739"
+        },
+        "options": {}
+      },
+      "id": "bf8731af-1b6f-4569-b20a-67896e3f902e",
+      "name": "Sheet - Get Active Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6128,
+        3968
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1178216088,
+          "mode": "list",
+          "cachedResultName": "Completed Orders",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=1178216088"
+        },
+        "options": {}
+      },
+      "id": "b8b544ad-66d0-49c6-a7c0-2158adfc4023",
+      "name": "Sheet - Get Completed Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6128,
+        4128
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect all three sheet results\nconst allRequests   = $('Sheet - Get All Requests').all().map(i => i.json);\nconst activeOrders  = $('Sheet - Get Active Orders').all().map(i => i.json);\nconst completedOrders = $('Sheet - Get Completed Orders').all().map(i => i.json);\n\n// Define last week window (Mon 00:00 to Sun 23:59)\nconst now = new Date();\nconst dayOfWeek = now.getDay(); // 0=Sun, 1=Mon...\nconst lastMonday = new Date(now);\nlastMonday.setDate(now.getDate() - ((dayOfWeek === 0 ? 7 : dayOfWeek) + 6));\nlastMonday.setHours(0, 0, 0, 0);\nconst lastSunday = new Date(lastMonday);\nlastSunday.setDate(lastMonday.getDate() + 6);\nlastSunday.setHours(23, 59, 59, 999);\n\n// Filter All Requests to last week by Submitted At\nconst weekRequests = allRequests.filter(r => {\n  if (!r['Submitted At']) return false;\n  const d = new Date(r['Submitted At']);\n  return d >= lastMonday && d <= lastSunday;\n});\n\nif (weekRequests.length === 0) return [];\n\n// Group by submitter email\nconst bySubmitter = {};\nweekRequests.forEach(r => {\n  const email = r['Submitter Email'];\n  if (!email) return;\n  if (!bySubmitter[email]) {\n    bySubmitter[email] = {\n      name: r['Submitter Name'],\n      email,\n      requests: [],\n    };\n  }\n  bySubmitter[email].requests.push(r);\n});\n\n// Build active orders lookup by PO #\nconst activeByPO = {};\nactiveOrders.forEach(o => {\n  if (o['PO #']) activeByPO[o['PO #']] = o;\n});\n\n// Build completed orders lookup by PO #\nconst completedByPO = {};\ncompletedOrders.forEach(o => {\n  if (o['PO #']) completedByPO[o['PO #']] = o;\n});\n\n// Status display helpers\nconst OUTSTANDING = ['Pending - Principal Approval', 'Pending - DOO Approval'];\nconst WAITING_ON = {\n  'Pending - Principal Approval': 'Waiting on Principal Launay-Fallasse',\n  'Pending - DOO Approval': 'Waiting on Director of Operations',\n};\n\nconst statusColor = (status) => {\n  if (OUTSTANDING.includes(status)) return '#92400e';\n  if (status.startsWith('Declined')) return '#991b1b';\n  if (status === 'Ordered') return '#1e40af';\n  if (status === 'Approved - PO Generated' || status === 'Approved') return '#166534';\n  if (status === 'Approved - Reimbursement') return '#166534';\n  return '#374151';\n};\n\nconst statusBg = (status) => {\n  if (OUTSTANDING.includes(status)) return '#fffbeb';\n  if (status.startsWith('Declined')) return '#fef2f2';\n  if (status === 'Ordered') return '#eff6ff';\n  if (status.includes('Approved')) return '#f0fdf4';\n  return '#f9fafb';\n};\n\nconst formatDate = (d) => {\n  if (!d) return '—';\n  try { return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }\n  catch { return d; }\n};\n\n// Build one output item per submitter\nconst weekLabel = lastMonday.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) +\n  ' – ' + lastSunday.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });\n\nreturn Object.values(bySubmitter).map(submitter => {\n  const { name, email, requests } = submitter;\n\n  const outstanding = requests.filter(r => OUTSTANDING.includes(r['Status']));\n  const declined    = requests.filter(r => (r['Status'] || '').startsWith('Declined'));\n  const active      = requests.filter(r => activeByPO[r['PO #']]);\n  const completed   = requests.filter(r => completedByPO[r['PO #']]);\n  const other       = requests.filter(r =>\n    !OUTSTANDING.includes(r['Status']) &&\n    !(r['Status'] || '').startsWith('Declined') &&\n    !activeByPO[r['PO #']] &&\n    !completedByPO[r['PO #']]\n  );\n\n  const renderRow = (r, extraNote) => `\n    <tr style=\"border-bottom:1px solid #f3f4f6;\">\n      <td style=\"padding:10px 8px;font-size:13px;\">\n        <strong style=\"color:#1a2e5a;\">${r['PO #'] || '—'}</strong><br/>\n        <span style=\"color:#6b7280;font-size:11px;\">${r['Vendor Name'] || '—'}</span>\n      </td>\n      <td style=\"padding:10px 8px;font-size:13px;color:#374151;\">${r['Purpose'] || '—'}</td>\n      <td style=\"padding:10px 8px;font-size:13px;text-align:right;font-weight:600;color:#1a2e5a;\">${r['Total Cost'] || '—'}</td>\n      <td style=\"padding:10px 8px;font-size:12px;\">\n        <span style=\"background:${statusBg(r['Status'])};color:${statusColor(r['Status'])};padding:3px 8px;border-radius:12px;font-weight:600;white-space:nowrap;\">${r['Status'] || '—'}</span>\n        ${extraNote ? `<br/><span style=\"font-size:11px;color:#6b7280;margin-top:4px;display:block;\">${extraNote}</span>` : ''}\n      </td>\n    </tr>`;\n\n  const tableHeader = `\n    <table style=\"width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;\">\n      <thead>\n        <tr style=\"background:#f3f4f6;\">\n          <th style=\"padding:8px;text-align:left;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid #e5e7eb;\">PO # / Vendor</th>\n          <th style=\"padding:8px;text-align:left;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid #e5e7eb;\">Purpose</th>\n          <th style=\"padding:8px;text-align:right;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid #e5e7eb;\">Total</th>\n          <th style=\"padding:8px;text-align:left;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid #e5e7eb;\">Status</th>\n        </tr>\n      </thead>\n      <tbody>`;\n\n  const tableFooter = `</tbody></table>`;\n\n  let sectionsHtml = '';\n\n  if (outstanding.length > 0) {\n    sectionsHtml += `\n      <div style=\"margin-bottom:24px;\">\n        <div style=\"display:flex;align-items:center;gap:8px;margin-bottom:8px;\">\n          <span style=\"font-size:16px;\">⏳</span>\n          <h3 style=\"color:#92400e;margin:0;font-size:14px;font-weight:700;\">Awaiting Approval (${outstanding.length})</h3>\n        </div>\n        <div style=\"background:#fffbeb;border:1px solid #fde68a;border-radius:8px;overflow:hidden;\">\n          ${tableHeader}\n            ${outstanding.map(r => renderRow(r, WAITING_ON[r['Status']])).join('')}\n          ${tableFooter}\n        </div>\n      </div>`;\n  }\n\n  if (active.length > 0) {\n    sectionsHtml += `\n      <div style=\"margin-bottom:24px;\">\n        <div style=\"display:flex;align-items:center;gap:8px;margin-bottom:8px;\">\n          <span style=\"font-size:16px;\">📦</span>\n          <h3 style=\"color:#1e40af;margin:0;font-size:14px;font-weight:700;\">Orders Placed — Awaiting Delivery (${active.length})</h3>\n        </div>\n        <div style=\"background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden;\">\n          ${tableHeader}\n            ${active.map(r => renderRow(r, activeByPO[r['PO #']] ? 'Ordered ' + formatDate(activeByPO[r['PO #']]['Ordered At']) : '')).join('')}\n          ${tableFooter}\n        </div>\n      </div>`;\n  }\n\n  if (completed.length > 0) {\n    sectionsHtml += `\n      <div style=\"margin-bottom:24px;\">\n        <div style=\"display:flex;align-items:center;gap:8px;margin-bottom:8px;\">\n          <span style=\"font-size:16px;\">✅</span>\n          <h3 style=\"color:#166534;margin:0;font-size:14px;font-weight:700;\">Received This Week (${completed.length})</h3>\n        </div>\n        <div style=\"background:#f0fdf4;border:1px solid #86efac;border-radius:8px;overflow:hidden;\">\n          ${tableHeader}\n            ${completed.map(r => renderRow(r, completedByPO[r['PO #']] ? 'Received ' + formatDate(completedByPO[r['PO #']]['Received At']) : '')).join('')}\n          ${tableFooter}\n        </div>\n      </div>`;\n  }\n\n  if (other.length > 0) {\n    sectionsHtml += `\n      <div style=\"margin-bottom:24px;\">\n        <div style=\"display:flex;align-items:center;gap:8px;margin-bottom:8px;\">\n          <span style=\"font-size:16px;\">📋</span>\n          <h3 style=\"color:#374151;margin:0;font-size:14px;font-weight:700;\">Other Activity (${other.length})</h3>\n        </div>\n        <div style=\"background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;\">\n          ${tableHeader}\n            ${other.map(r => renderRow(r, '')).join('')}\n          ${tableFooter}\n        </div>\n      </div>`;\n  }\n\n  if (declined.length > 0) {\n    sectionsHtml += `\n      <div style=\"margin-bottom:24px;\">\n        <div style=\"display:flex;align-items:center;gap:8px;margin-bottom:8px;\">\n          <span style=\"font-size:16px;\">❌</span>\n          <h3 style=\"color:#991b1b;margin:0;font-size:14px;font-weight:700;\">Declined (${declined.length})</h3>\n        </div>\n        <div style=\"background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;overflow:hidden;\">\n          ${tableHeader}\n            ${declined.map(r => renderRow(r, '')).join('')}\n          ${tableFooter}\n        </div>\n      </div>`;\n  }\n\n  const emailHtml = `\n<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:640px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Weekly Purchase Order Summary</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;margin-bottom:4px;\">Hi ${name},</p>\n    <p style=\"color:#6b7280;font-size:13px;margin-bottom:24px;\">Here is your purchase order summary for the week of <strong>${weekLabel}</strong>.</p>\n    <div style=\"background:#f0f4ff;border-radius:8px;padding:12px 16px;margin-bottom:24px;display:flex;gap:24px;flex-wrap:wrap;\">\n      <div style=\"text-align:center;min-width:60px;\"><div style=\"font-size:22px;font-weight:700;color:#1a2e5a;\">${requests.length}</div><div style=\"font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;\">Total</div></div>\n      <div style=\"text-align:center;min-width:60px;\"><div style=\"font-size:22px;font-weight:700;color:#92400e;\">${outstanding.length}</div><div style=\"font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;\">Pending</div></div>\n      <div style=\"text-align:center;min-width:60px;\"><div style=\"font-size:22px;font-weight:700;color:#1e40af;\">${active.length}</div><div style=\"font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;\">Ordered</div></div>\n      <div style=\"text-align:center;min-width:60px;\"><div style=\"font-size:22px;font-weight:700;color:#166534;\">${completed.length}</div><div style=\"font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;\">Received</div></div>\n      <div style=\"text-align:center;min-width:60px;\"><div style=\"font-size:22px;font-weight:700;color:#991b1b;\">${declined.length}</div><div style=\"font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;\">Declined</div></div>\n    </div>\n    ${sectionsHtml}\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System &mdash; Weekly Report</p>\n  </div>\n</div>`;\n\n  return { json: { email, name, subject: `Purchase Order Weekly Summary — ${weekLabel}`, emailHtml } };\n});\n"
+      },
+      "id": "1e74fb1f-3c4f-428a-86e8-475b8e1c7f6c",
+      "name": "Code - Build Weekly Reports",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6464,
+        3968
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "has-data",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a833dad0-1585-43b0-a2e3-5432e61df1f6",
+      "name": "Any Activity This Week?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        6688,
+        3968
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.emailHtml }}",
+        "options": {
+          "replyTo": "orders@smaschool.org"
+        }
+      },
+      "id": "5c50db83-cee8-42cc-96e1-4200c026925f",
+      "name": "Email - Weekly Report to Submitter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        6912,
+        3888
+      ],
+      "webhookId": "8fa6b448-35e3-4c14-b012-0c19eb627f32",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "afbv46VFW88dzTt1",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        6528,
+        3728
+      ],
+      "id": "d7e64e49-4e96-4933-a175-d822a4f891b4",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Orders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Submitter Name": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}",
+            "Submitter Email": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Email'] }}",
+            "Department": "={{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}",
+            "Date Requested": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Requested'] }}",
+            "Date Needed": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}",
+            "Purpose": "={{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}",
+            "Account Code": "={{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}",
+            "Total Cost": "={{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}",
+            "Vendor Name": "={{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}",
+            "Item Links": "={{ $('Sheet - Get PO Row (DOO)').first().json['Item Links'] }}",
+            "Approved At": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitted At'] }}",
+            "Ordered At": "={{ new Date().toISOString() }}",
+            "Status": "Completed - PO Issued",
+            "PO #": "={{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}\nSubmitter Name = {{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item Links",
+              "displayName": "Item Links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approved At",
+              "displayName": "Approved At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Ordered At",
+              "displayName": "Ordered At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NOTE: FOR STATUS ENTER Received, System will automatically move received orders over daily",
+              "displayName": "NOTE: FOR STATUS ENTER Received, System will automatically move received orders over daily",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "f25eb9c1-d1a3-49aa-a493-cda95933b90f",
+      "name": "Sheet - Add to Completed Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        10768,
+        5792
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Active Orders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Submitter Name": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }}",
+            "Submitter Email": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Email'] }}",
+            "Department": "={{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}",
+            "Date Requested": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Requested'] }}",
+            "Date Needed": "={{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}",
+            "Purpose": "={{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}",
+            "Account Code": "={{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}",
+            "Total Cost": "={{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}",
+            "Vendor Name": "={{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}",
+            "Item Links": "={{ $('Sheet - Get PO Row (DOO)').first().json['Item Links'] }}",
+            "Approved At": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitted At'] }}",
+            "Ordered At": "=",
+            "Status": "Active",
+            "PO #": "={{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item Links",
+              "displayName": "Item Links",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approved At",
+              "displayName": "Approved At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Ordered At",
+              "displayName": "Ordered At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "4600301e-9c0e-419f-b909-414f9953de3e",
+      "name": "Sheet - Add to Active Orders1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        11056,
+        6032
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "21281aa8-9fdd-4267-980e-80d03eb64b37",
+      "name": "Schedule - Daily 6AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        5872,
+        4608
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All Requests",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Declined by Principal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2c4ea911-6986-4587-9154-1db5f8612e06",
+      "name": "Sheet - Get Declined by Principal",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6096,
+        4528
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All Requests",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Declined by DOO"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eb7c3054-5f1d-478a-a816-fa8eaf4702d9",
+      "name": "Sheet - Get Declined by DOO",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6096,
+        4688
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "list",
+          "cachedResultName": "PO Tracking",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 251002166,
+          "mode": "list",
+          "cachedResultName": "Declined Requests",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc/edit#gid=251002166"
+        },
+        "options": {}
+      },
+      "id": "5d54b439-3585-4285-8b6a-980af1322fd6",
+      "name": "Sheet - Get Existing Declined",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6096,
+        4848
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine both declined sets from All Requests\nconst declinedPrincipal = $('Sheet - Get Declined by Principal').all().map(i => i.json);\nconst declinedDOO       = $('Sheet - Get Declined by DOO').all().map(i => i.json);\nconst allDeclined       = [...declinedPrincipal, ...declinedDOO];\n\n// Get PO numbers already in the Declined Requests sheet\nconst existing = $('Sheet - Get Existing Declined').all().map(i => i.json['PO #']).filter(Boolean);\nconst existingSet = new Set(existing);\n\n// Only keep rows not already in Declined Requests\nconst newRows = allDeclined.filter(r => r['PO #'] && !existingSet.has(r['PO #']));\n\nconsole.log(`Found ${allDeclined.length} declined rows total, ${newRows.length} are new.`);\n\nif (newRows.length === 0) return [];\n\nreturn newRows.map(r => ({ json: r }));\n"
+      },
+      "id": "7a45ad0d-6657-4295-8362-40eeea539964",
+      "name": "Code - Filter New Declined",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6640,
+        4672
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "has-new-rows",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "db9b189e-61da-4f1c-b8ba-3a6eb61ac798",
+      "name": "Any New Declined?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        6816,
+        4672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Declined Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $json['PO #'] }}",
+            "Submitter Name": "={{ $json['Submitter Name'] }}",
+            "Submitter Email": "={{ $json['Submitter Email'] }}",
+            "Department": "={{ $json['Department'] }}",
+            "Date Requested": "={{ $json['Date Requested'] }}",
+            "Date Needed": "={{ $json['Date Needed'] }}",
+            "Purpose": "={{ $json['Purpose'] }}",
+            "Account Code": "={{ $json['Account Code'] }}",
+            "Personal Funds": "={{ $json['Personal Funds'] }}",
+            "Total Cost": "={{ $json['Total Cost'] }}",
+            "Vendor Name": "={{ $json['Vendor Name'] }}",
+            "Generate PO": "={{ $json['Generate PO'] }}",
+            "Status": "={{ $json['Status'] }}",
+            "Submitted At": "={{ $json['Submitted At'] }}",
+            "Declined At": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Name",
+              "displayName": "Submitter Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitter Email",
+              "displayName": "Submitter Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Requested",
+              "displayName": "Date Requested",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date Needed",
+              "displayName": "Date Needed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Purpose",
+              "displayName": "Purpose",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Account Code",
+              "displayName": "Account Code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Personal Funds",
+              "displayName": "Personal Funds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total Cost",
+              "displayName": "Total Cost",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Generate PO",
+              "displayName": "Generate PO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Submitted At",
+              "displayName": "Submitted At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Declined At",
+              "displayName": "Declined At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5603de07-8be1-4996-9bc9-a2b42e95e906",
+      "name": "Sheet - Append to Declined Requests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7040,
+        4592
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        6368,
+        4656
+      ],
+      "id": "1b018835-9a54-4f38-9eff-966c9df4d9e4",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "sender": "clf@smaschool.org"
+        }
+      },
+      "id": "5db35d90-11f9-424c-8090-dedc6ca1c360",
+      "name": "Gmail Trigger - Watch for Decline Reply",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [
+        8096,
+        3856
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const email = $input.first().json;\n\n// Extract PO number from subject line — expects 'DECLINE: PO-YYYYMMDD-XXXX'\nconst subject = email.subject || email.Subject || email.headers?.subject || '';\nconsole.log('Subject received:', JSON.stringify(subject));\nconsole.log('Full email keys:', JSON.stringify(Object.keys(email)));\nconst poMatch = subject.match(/DECLINE:\\s*(PO-[\\w-]+)/i);\nconst poNumber = poMatch ? poMatch[1].trim() : null;\n\nif (!poNumber) {\n  throw new Error('Could not extract PO number from subject: ' + subject);\n}\n\n// Extract the body text — strip quoted reply chains\nlet body = email.text || email.snippet || '';\n\n// Remove everything after the first quote marker (>, On ... wrote:, etc.)\nconst quoteMarkers = [\n  /\\n>.*$/ms,\n  /\\nOn .+ wrote:/ms,\n  /\\n_{3,}/ms,\n  /\\n-{3,} ?Original Message ?-{3,}/ms,\n];\nfor (const marker of quoteMarkers) {\n  body = body.replace(marker, '');\n}\n\nconst reason = body.trim() || 'No reason provided.';\n\nreturn [{ json: { poNumber, reason, senderEmail: email.from } }];\n"
+      },
+      "id": "5b4a45c5-3ec1-474e-9bba-094946fa98a4",
+      "name": "Code - Extract PO & Reason",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8320,
+        3856
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "PO #",
+              "lookupValue": "={{ $json.poNumber }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "45a899e3-523e-4414-be58-cbe33479d6bd",
+      "name": "Sheet - Get PO Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8544,
+        3856
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1_OkhP9-SlsXrQ5oa_l_AapGQXpDTQn3N6qlX2GJ6fWc",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "All Requests",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO #": "={{ $('Code - Extract PO & Reason').first().json.poNumber }}",
+            "Status": "Declined by Principal",
+            "row_number": 0
+          },
+          "matchingColumns": [
+            "PO #"
+          ],
+          "schema": [
+            {
+              "id": "PO #",
+              "displayName": "PO #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "326ac643-7130-4415-afff-7f5e5e1729a7",
+      "name": "Sheet - Update Status Declined",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        8768,
+        3856
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RiKjXtp2oqumNiV8",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Sheet - Get PO Row').first().json['Submitter Email'] }}",
+        "subject": "=Purchase Order {{ $('Code - Extract PO & Reason').first().json.poNumber }} — Declined",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Update</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi {{ $('Sheet - Get PO Row').first().json['Submitter Name'] }},</p>\n    <p style=\"color:#374151;\">Your purchase order request <strong>{{ $('Code - Extract PO & Reason').first().json.poNumber }}</strong> has been declined by the Principal.</p>\n    <div style=\"background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:14px 16px;margin:16px 0;\">\n      <p style=\"color:#991b1b;font-size:13px;margin:0 0 6px;font-weight:600;\">Reason:</p>\n      <p style=\"color:#7f1d1d;font-size:13px;margin:0;\">{{ $('Code - Extract PO & Reason').first().json.reason }}</p>\n    </div>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Code - Extract PO & Reason').first().json.poNumber }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row').first().json['Total Cost'] }}</td></tr>\n    </table>\n    <p style=\"color:#374151;font-size:13px;\">If you have questions, please see Principal Launay-Fallasse directly.</p>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:24px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "orders@smaschool.org"
+        }
+      },
+      "id": "21e05333-26dc-4311-8a33-adab28fe3464",
+      "name": "Email - Declined Notice to Submitter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        8992,
+        3856
+      ],
+      "webhookId": "d0fbe9a9-8e19-4d0b-a113-5a22f12bff03",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "afbv46VFW88dzTt1",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Email'] }}",
+        "subject": "=Your Purchase Request {{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }} Has Been Approved",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Request Approved</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi {{ $('Sheet - Get PO Row (DOO)').first().json['Submitter Name'] }},</p>\n    <p style=\"color:#374151;\">Your purchase request has been fully approved and has been forwarded to Accounts Payable to place the order. You will receive a follow-up notification once the order has been placed.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (DOO)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (DOO)').first().json['Vendor Name'] }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (DOO)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (DOO)').first().json['Item Summary'] }}\n    </table>\n    <div style=\"margin:20px 0 8px;padding:14px 16px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;\">\n      <p style=\"color:#166534;font-weight:600;margin:0;font-size:13px;\">✓ Accounts Payable has been notified and will place your order. You will be notified when it arrives.</p>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "ba1ecc95-a98d-44f7-9476-207da20018ba",
+      "name": "Email - PO to Requestor1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        10816,
+        6128
+      ],
+      "webhookId": "fdb757db-b0a0-4292-8aae-e578792a374f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Sheet - Get PO Row (Principal)').item.json.Department }}",
+                    "rightValue": "Athletics",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "549dac46-15a5-49ba-8fe3-c914b8a9bfd0"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c748d9a8-4697-42f9-a8fc-513fd6f0fcef",
+                    "leftValue": "={{ $('Sheet - Get PO Row (Principal)').item.json.Department }}",
+                    "rightValue": "Fine Arts",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        8400,
+        5088
+      ],
+      "id": "4d271f88-c137-4831-92a6-cf12a3569c6f",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "sendTo": "bschmitz@smaschool.org",
+        "subject": "=PO Approval Request: {{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }} — Action Required",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approval Request — Director of Operations</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Mark,</p>\n    <p style=\"color:#374151;\">The following purchase order has been approved by the Principal and requires your approval.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Requested By</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Name'] }} ({{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }})</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Vendor Name'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Fulfillment</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Personal Funds'] === 'Yes' ? 'Personal Funds (Reimbursement)' : 'Please Order' }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (Principal)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (Principal)').first().json['Item Summary'] }}\n    </table>\n    {{ $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] ? '<p style=\"font-size:13px;color:#374151;margin:12px 0 0;\"><strong>Quote/Receipt:</strong> <a href=\"' + $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] + '\" style=\"color:#1a2e5a;\">View attached</a></p>' : '' }}\n    <div style=\"margin:28px 0 8px;text-align:center;\">\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=approve&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#166534;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;margin-right:12px;\">✓ Approve</a>\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=decline&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#991b1b;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;\">✗ Decline</a>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "40aa0e0f-90e9-4752-b035-c4091a27c8de",
+      "name": "Email - Athletics",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8736,
+        4912
+      ],
+      "webhookId": "d6e2d376-db38-4f56-bbf3-e2612c86e18d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "clf@smaschool.org",
+        "subject": "=PO Approval Request: {{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }} — Action Required",
+        "message": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;\">\n  <div style=\"background:#1a2e5a;padding:20px 24px;border-radius:8px 8px 0 0;\">\n    <h2 style=\"color:#fff;margin:0;font-size:18px;\">St. Mary's Academy</h2>\n    <p style=\"color:#f5c518;margin:4px 0 0;font-size:13px;\">Purchase Order Approval Request — Director of Operations</p>\n  </div>\n  <div style=\"background:#fff;border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px;\">\n    <p style=\"color:#374151;\">Hi Mark,</p>\n    <p style=\"color:#374151;\">The following purchase order has been approved by the Principal and requires your approval.</p>\n    <table style=\"width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;\">\n      <tr><td style=\"padding:6px 0;color:#6b7280;width:140px;\">PO Number</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Requested By</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Name'] }} ({{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }})</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Department</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Department'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Purpose</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Purpose'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Account Code</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Account Code'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Date Needed</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Date Needed'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Total Cost</td><td style=\"padding:6px 0;font-weight:600;color:#1a2e5a;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Total Cost'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Vendor</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Vendor Name'] }}</td></tr>\n      <tr><td style=\"padding:6px 0;color:#6b7280;\">Fulfillment</td><td style=\"padding:6px 0;\">{{ $('Sheet - Get PO Row (Principal)').first().json['Personal Funds'] === 'Yes' ? 'Personal Funds (Reimbursement)' : 'Please Order' }}</td></tr>\n    </table>\n    <h4 style=\"color:#374151;margin:16px 0 8px;\">Items</h4>\n    <table style=\"width:100%;border-collapse:collapse;font-size:12px;\">\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Qty</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Item #</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Description</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Unit Price</th>\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Ext. Price</th>\n        {{ $('Sheet - Get PO Row (Principal)').first().json['Acct Header'] }}\n        <th style=\"padding:6px 8px;border:1px solid #e5e7eb;text-align:left;\">Purchase URL</th>\n      </tr>\n      {{ $('Sheet - Get PO Row (Principal)').first().json['Item Summary'] }}\n    </table>\n    {{ $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] ? '<p style=\"font-size:13px;color:#374151;margin:12px 0 0;\"><strong>Quote/Receipt:</strong> <a href=\"' + $('Sheet - Get PO Row (Principal)').first().json['Quote/Receipt Link'] + '\" style=\"color:#1a2e5a;\">View attached</a></p>' : '' }}\n    <div style=\"margin:28px 0 8px;text-align:center;\">\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=approve&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#166534;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;margin-right:12px;\">✓ Approve</a>\n      <a href=\"https://api.purchases.smaschool.org/webhook/po-approve-doo?po={{ $('Sheet - Get PO Row (Principal)').first().json['PO #'] }}&action=decline&email={{ $('Sheet - Get PO Row (Principal)').first().json['Submitter Email'] }}\" style=\"background:#991b1b;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;\">✗ Decline</a>\n    </div>\n    <p style=\"font-size:11px;color:#9ca3af;text-align:center;margin-top:16px;\">St. Mary's Academy Purchase Order System</p>\n  </div>\n</div>",
+        "options": {
+          "replyTo": "noreply@smaschool.org"
+        }
+      },
+      "id": "2bca7d81-01d4-4068-be3c-eeed2585e490",
+      "name": "Email - Fine Arts",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        8736,
+        5280
+      ],
+      "webhookId": "d6e2d376-db38-4f56-bbf3-e2612c86e18d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GRvmh4thxwbOSysS",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - PO Submit": {
+      "main": [
+        [
+          {
+            "node": "Prepare PO Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare PO Data": {
+      "main": [
+        [
+          {
+            "node": "Respond to Frontend",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Has Quote?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Quote?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Quote Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sheet - Log All Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Quote Binary": {
+      "main": [
+        [
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload file": {
+      "main": [
+        [
+          {
+            "node": "Set Quote Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Quote Link": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Log All Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Log All Requests": {
+      "main": [
+        [
+          {
+            "node": "Is split accounts?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Principal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is split accounts?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Split Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Split Items": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Principal Approval": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get PO Row (Principal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get PO Row (Principal)": {
+      "main": [
+        [
+          {
+            "node": "Checking for duplicate clicks - Principal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Pending DOO": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Director of Operations": {
+      "main": [
+        [
+          {
+            "node": "Respond - Principal Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - DOO Approval": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get PO Row (DOO)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get PO Row (DOO)": {
+      "main": [
+        [
+          {
+            "node": "Checking for duplicate clicks - DOO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DOO - Declined?": {
+      "main": [
+        [
+          {
+            "node": "Email - DOO Declined to Submitter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sheet - Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - DOO Declined to Submitter": {
+      "main": [
+        [
+          {
+            "node": "Sheet - DOO Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - DOO Declined": {
+      "main": [
+        [
+          {
+            "node": "Respond - DOO Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Approved": {
+      "main": [
+        [
+          {
+            "node": "Personal Funds?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personal Funds?": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Update Status Reimbursement",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate PO?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Update Status Reimbursement": {
+      "main": [
+        [
+          {
+            "node": "Email Accounts Payable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Accounts Payable": {
+      "main": [
+        [
+          {
+            "node": "Email - Personal Funds Approval to Submitter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Personal Funds Approval to Submitter": {
+      "main": [
+        [
+          {
+            "node": "Respond - Reimbursement Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PO?": {
+      "main": [
+        [
+          {
+            "node": "Copy file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email - Accounts Payable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy file": {
+      "main": [
+        [
+          {
+            "node": "Update Doc Placeholders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Doc Placeholders": {
+      "main": [
+        [
+          {
+            "node": "Export as PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export as PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload Updated PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to PDF.co": {
+      "main": [
+        [
+          {
+            "node": "Delete Tab Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Tab Page": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        []
+      ]
+    },
+    "Upload Updated PDF": {
+      "main": [
+        [
+          {
+            "node": "Get PO Doc Link",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - PO to Requestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get PO Doc Link": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Add to Completed Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - PO to Requestor": {
+      "main": [
+        [
+          {
+            "node": "Respond - DOO Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Accounts Payable": {
+      "main": [
+        [
+          {
+            "node": "Email - PO to Requestor1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Order Placed": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get PO Row For Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get PO Row For Order": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Add to Active Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Add to Active Orders": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Update All Requests Ordered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Update All Requests Ordered": {
+      "main": [
+        [
+          {
+            "node": "Email - Order Placed Confirmation to Submitter",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond - Order Placed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Check Received": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get Received Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Received Orders": {
+      "main": [
+        [
+          {
+            "node": "Any Received?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Received?": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Delete from Active Orders",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheet - Move to Completed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Order Placed Confirmation to Submitter1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Accounts Payable1": {
+      "main": [
+        [
+          {
+            "node": "Respond - DOO Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checking for duplicate clicks - DOO": {
+      "main": [
+        [
+          {
+            "node": "DOO - Declined?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Checking for duplicate clicks - Principal": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Pending DOO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Principal": {
+      "main": [
+        []
+      ]
+    },
+    "Schedule - Monday 7AM": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get All Requests",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheet - Get Active Orders",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheet - Get Completed Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get All Requests": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Weekly Reports": {
+      "main": [
+        [
+          {
+            "node": "Any Activity This Week?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Activity This Week?": {
+      "main": [
+        [
+          {
+            "node": "Email - Weekly Report to Submitter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Active Orders": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Completed Orders": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Weekly Reports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Add to Completed Orders": {
+      "main": [
+        [
+          {
+            "node": "Email - Accounts Payable1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Add to Active Orders1": {
+      "main": [
+        [
+          {
+            "node": "Respond - DOO Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Daily 6AM": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get Declined by Principal",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheet - Get Declined by DOO",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheet - Get Existing Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Declined by Principal": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Filter New Declined": {
+      "main": [
+        [
+          {
+            "node": "Any New Declined?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Declined?": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Append to Declined Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Declined by DOO": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Sheet - Get Existing Declined": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Code - Filter New Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Trigger - Watch for Decline Reply": {
+      "main": [
+        [
+          {
+            "node": "Code - Extract PO & Reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Extract PO & Reason": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Get PO Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Get PO Row": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Update Status Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet - Update Status Declined": {
+      "main": [
+        [
+          {
+            "node": "Email - Declined Notice to Submitter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - PO to Requestor1": {
+      "main": [
+        [
+          {
+            "node": "Sheet - Add to Active Orders1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Email - Athletics",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email - Fine Arts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email - Director of Operations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Athletics": {
+      "main": [
+        [
+          {
+            "node": "Respond - Principal Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Fine Arts": {
+      "main": [
+        [
+          {
+            "node": "Respond - Principal Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "4W52BhpLMDDA0Oow",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "f0461375-d172-4c44-a956-e9953bba28c1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e27e3c5766b2164f17826d5c561085b056d9cfb2564bac002a5bddd34a3dd309"
+  },
+  "id": "bmaanom2cp5OeZpP",
+  "tags": []
+}

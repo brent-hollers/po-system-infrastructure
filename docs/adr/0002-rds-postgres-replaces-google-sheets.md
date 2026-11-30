@@ -1,0 +1,3 @@
+# RDS Postgres replaces Google Sheets as the system of record
+
+Purchase Requests, Line Items, approvals, Accounts, Departments, Vendors and role assignments all move from Google Sheets into a managed RDS Postgres instance (single-AZ db.t4g.micro), maintained through the dashboard. All Sheet history is migrated. Running Postgres in Docker on the existing n8n EC2 would save about $15–20/month, but this is now the school's financial record, and managed backups with point-in-time restore are worth the cost. The shared Google Drive stays as the store for files (quotes, receipts, Purchase Order PDFs); Sheets is no longer a source of truth for anything.
