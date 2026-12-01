@@ -13,6 +13,21 @@ output "ec2_private_ip" {
   value       = module.compute.private_ip
 }
 
+output "rds_address" {
+  description = "RDS Postgres hostname (reachable only from the n8n instance)"
+  value       = module.database.address
+}
+
+output "rds_identifier" {
+  description = "RDS instance identifier"
+  value       = module.database.identifier
+}
+
+output "rds_secret_name" {
+  description = "Secrets Manager secret holding the database credentials"
+  value       = module.database.secret_name
+}
+
 output "alb_dns_name" {
   description = "ALB DNS name — use this to reach n8n before DNS is set up"
   value       = module.load_balancer.alb_dns_name

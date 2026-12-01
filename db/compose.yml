@@ -1,0 +1,46 @@
+# Local database test stack. Run it with db/test.ps1 or db/test.sh, which
+# also tear it down afterwards. Nothing here persists: data lives in tmpfs.
+name: po-db-test
+
+x-pg-env: &pg-env
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: postgres # throwaway local container only
+  POSTGRES_DB: purchasing
+
+services:
+  db:
+    build: .
+    image: po-db-test-postgres
+    environment: *pg-env
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d purchasing"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: ghcr.io/amacneil/dbmate:2
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/purchasing?sslmode=disable
+    volumes:
+      - ./migrations:/db/migrations:ro
+    command: ["--migrations-dir", "/db/migrations", "--no-dump-schema", "up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  tests:
+    image: po-db-test-postgres
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: purchasing
+    volumes:
+      - ./tests:/tests:ro
+    entrypoint: ["pg_prove", "--recurse", "--ext", ".sql", "--verbose", "/tests"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

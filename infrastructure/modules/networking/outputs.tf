@@ -13,6 +13,16 @@ output "private_subnet_id" {
   value       = aws_subnet.private[0].id
 }
 
+output "private_subnet_ids" {
+  description = "IDs of all private subnets (for the RDS subnet group)"
+  value       = aws_subnet.private[*].id
+}
+
+output "private_subnet_az" {
+  description = "Availability zone of the first private subnet (where n8n runs)"
+  value       = aws_subnet.private[0].availability_zone
+}
+
 output "alb_security_group_id" {
   description = "Security group ID for ALB"
   value       = aws_security_group.alb.id

@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
   }
 }
 
@@ -36,6 +40,17 @@ module "compute" {
   instance_type     = "t3.small"
   n8n_domain        = var.domain_name
   enable_https      = var.enable_https
+}
+
+# System of record (ADR-0002). Reachable only from the n8n instance.
+module "database" {
+  source = "./modules/database"
+
+  project_name              = var.project_name
+  vpc_id                    = module.networking.vpc_id
+  subnet_ids                = module.networking.private_subnet_ids
+  availability_zone         = module.networking.private_subnet_az
+  allowed_security_group_id = module.networking.ec2_security_group_id
 }
 
 module "load_balancer" {

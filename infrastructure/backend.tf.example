@@ -2,9 +2,10 @@
 # Copy to backend.tf and fill in your values
 terraform {
   backend "s3" {
-    bucket         = "your-tfstate-bucket-name"
-    key            = "po-system/terraform.tfstate"
-    region         = "us-east-1"
-    encrypt        = true
+    bucket       = "your-tfstate-bucket-name"
+    key          = "po-system/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true # S3-native state locking (Terraform >= 1.10); no DynamoDB table needed
   }
 }

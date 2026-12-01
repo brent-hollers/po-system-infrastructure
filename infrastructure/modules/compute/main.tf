@@ -124,4 +124,13 @@ resource "aws_instance" "n8n" {
   tags = {
     Name = "${var.project_name}-n8n-server"
   }
+
+  # The AMI lookup is "most recent", so every new Amazon Linux 2 release would
+  # otherwise force a replacement — wiping n8n's workflows and credentials.
+  # user_data only runs at first boot, and changing it stops the instance; its
+  # hash also drifts with line endings (Windows checkouts). Patch the running
+  # instance instead; rebuild deliberately if ever needed.
+  lifecycle {
+    ignore_changes = [ami, user_data]
+  }
 }

@@ -33,7 +33,7 @@ resource "aws_subnet" "public" {
   }
 }
 
-# Private Subnet (n8n EC2)
+# Private Subnets (n8n EC2 in the first; RDS subnet group spans both)
 resource "aws_subnet" "private" {
   count             = length(var.private_subnet_cidrs)
   vpc_id            = aws_vpc.main.id
