@@ -4,7 +4,9 @@
 po-system-infrastructure/
 ├── .github/
 │   └── workflows/
-│       └── deploy-frontend.yml       # CI/CD: build & sync frontend to S3
+│       └── deploy-frontend.yml       # CI/CD: build dashboard, sync form + dashboard to S3
+├── dashboard/                        # New staff dashboard (Vite + React + TS), served at /dashboard/
+│   └── src/                          # App, Google Sign-In, dashboard-api client
 ├── db/
 │   ├── migrations/                   # dbmate SQL migrations (local + RDS)
 │   ├── tests/                        # pgTAP database tests
@@ -34,5 +36,7 @@ po-system-infrastructure/
 │       └── networking/               # VPC, public/private subnets, NAT gateway, IGW
 └── workflows/
     ├── README.md                     # How to import/export n8n workflows
-    └── po-approval-workflow.json     # n8n workflow: 3-stage PO approval
+    ├── po-approval-workflow.json     # n8n workflow: 3-stage PO approval
+    ├── Dashboard - Verify Sign-In.json  # Sub-workflow: Google token check + role lookup
+    └── Dashboard API - Me.json       # Webhook: dashboard-api/me
 ```

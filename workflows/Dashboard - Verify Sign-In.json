@@ -1,0 +1,170 @@
+{
+  "name": "Dashboard - Verify Sign-In",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a01",
+      "name": "When Called by a Dashboard Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: the request's Authorization header, \"Bearer <Google ID token>\".\nconst header = String($input.first().json.authorization || '');\nconst match = header.match(/^Bearer\\s+(\\S+)$/i);\nreturn [{ json: { idToken: match ? match[1] : '' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a02",
+      "name": "Extract Bearer Token"
+    },
+    {
+      "parameters": {
+        "url": "https://oauth2.googleapis.com/tokeninfo",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id_token",
+              "value": "={{ $json.idToken }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a03",
+      "name": "Google - Validate ID Token"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Google has checked the token's signature and expiry. Check that it was issued\n// to the dashboard, for a verified school account, and hasn't expired.\nconst GOOGLE_CLIENT_ID = '494380619284-fltojkn6lv0livosiri1gldd55lcfda5.apps.googleusercontent.com';\nconst SCHOOL_DOMAIN = 'smaschool.org';\n\nconst res = $input.first().json;\nconst c = res.body || {};\nconst reject = (reason) => [{ json: { ok: false, reason } }];\n\nif (!$('Extract Bearer Token').first().json.idToken) return reject('missing bearer token');\nif (res.statusCode !== 200) return reject('invalid token');\nif (c.aud !== GOOGLE_CLIENT_ID) return reject('token not issued to the dashboard');\nif (!['accounts.google.com', 'https://accounts.google.com'].includes(c.iss)) return reject('unexpected issuer');\nif (Number(c.exp) * 1000 <= Date.now()) return reject('token expired');\nif (String(c.email_verified) !== 'true') return reject('email not verified');\nif (c.hd !== SCHOOL_DOMAIN) return reject('not a school account');\n\nreturn [{ json: {\n  ok: true,\n  email: String(c.email).toLowerCase(),\n  name: c.name || c.email,\n  picture: c.picture || null\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a04",
+      "name": "Check Token Claims"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6c2f9a10-1b7e-4d2a-8f3c-1a2b3c4d5e60",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [880, 0],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a05",
+      "name": "Signed In?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT role, department_id, department_name FROM roles_for($1);",
+        "options": {
+          "queryReplacement": "={{ [$json.email] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, -100],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a06",
+      "name": "DB - Resolve Roles",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const who = $('Check Token Claims').first().json;\nconst roles = $input.all().map(({ json: r }) => ({\n  role: r.role,\n  departmentId: r.department_id ?? null,\n  departmentName: r.department_name ?? null\n}));\nreturn [{ json: {\n  ok: true,\n  user: { email: who.email, name: who.name, picture: who.picture },\n  roles\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, -100],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a07",
+      "name": "Signed-In User"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Last node on the rejected path, so the caller receives { ok: false, reason }.\nreturn [{ json: { ok: false, reason: $input.first().json.reason } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 100],
+      "id": "2f1d6c1e-6a3b-4c38-9a51-0d7e5b2c4a08",
+      "name": "Not Signed In"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Called by a Dashboard Webhook": {
+      "main": [[{ "node": "Extract Bearer Token", "type": "main", "index": 0 }]]
+    },
+    "Extract Bearer Token": {
+      "main": [[{ "node": "Google - Validate ID Token", "type": "main", "index": 0 }]]
+    },
+    "Google - Validate ID Token": {
+      "main": [[{ "node": "Check Token Claims", "type": "main", "index": 0 }]]
+    },
+    "Check Token Claims": {
+      "main": [[{ "node": "Signed In?", "type": "main", "index": 0 }]]
+    },
+    "Signed In?": {
+      "main": [
+        [{ "node": "DB - Resolve Roles", "type": "main", "index": 0 }],
+        [{ "node": "Not Signed In", "type": "main", "index": 0 }]
+      ]
+    },
+    "DB - Resolve Roles": {
+      "main": [[{ "node": "Signed-In User", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "id": "DashVerifySignIn",
+  "tags": []
+}

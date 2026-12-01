@@ -4,7 +4,7 @@ Infrastructure-as-code for the St. Mary's Academy PO Management System.
 
 ## Architecture
 
-- **Frontend**: Static site (S3 + CloudFront) with Google Sign-In (staff only)
+- **Frontend**: Static site (S3 + CloudFront) with Google Sign-In (staff only): the current request form at `/` and the new dashboard at `/dashboard/` — see [dashboard/README.md](dashboard/README.md)
 - **Workflow Engine**: n8n on EC2 in a private subnet
 - **Database**: RDS Postgres 17 in a private subnet, reachable only from n8n — see [db/README.md](db/README.md)
 - **Load Balancer**: Application Load Balancer (ALB)
