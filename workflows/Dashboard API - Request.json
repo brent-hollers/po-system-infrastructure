@@ -1,0 +1,363 @@
+{
+  "name": "Dashboard API - Request",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "dashboard-api/request",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://purchases.smaschool.org,http://localhost:5173"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b7762cea-c36f-50a8-9ee6-a1a5924d51b0",
+      "name": "GET dashboard-api/request",
+      "webhookId": "af2e479b-9352-5722-af03-58e107a1d809"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DashVerifySignIn",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "authorization": "={{ $json.headers.authorization }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "authorization",
+              "displayName": "authorization",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "d41835c8-849a-5a13-ad08-2d53960100e4",
+      "name": "Verify Sign-In"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c304a894-028b-5c5b-87c0-77581e8c7709",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "afee52bf-75a8-5cdb-befb-9cc5afcb0304",
+      "name": "Signed In?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unauthorized', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        200
+      ],
+      "id": "9073c4e7-da84-537d-bca1-4b0c4d02d9e2",
+      "name": "401 Unauthorized"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT get_request($1, $2::integer) AS request;",
+        "options": {
+          "queryReplacement": "={{ [$('Verify Sign-In').first().json.user.email, String($('GET dashboard-api/request').first().json.query.id || '')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "f64f3cf2-a117-5731-911f-2f8e80b6e16d",
+      "name": "DB - Get Request",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cbf21a33-f0c3-5147-b0ab-685519792e88",
+              "leftValue": "={{ !!$json.request }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "ebb84ddd-2362-58a6-a959-860e9fb14085",
+      "name": "Visible?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        -200
+      ],
+      "id": "f60ad697-23f3-52df-bd73-c1c442848bbd",
+      "name": "200 Request"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'Purchase Request not found' }) }}",
+        "options": {
+          "responseCode": 404,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        -40
+      ],
+      "id": "14d44cf4-9006-5d97-adbe-debbd7b33c6f",
+      "name": "404 Not Found"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The database refused the call. Its messages are written for staff, so pass them on.\nconst j = $input.first().json;\nconst message = typeof j.error === 'string' ? j.error : (j.message || j.error?.message || 'Something went wrong.');\nconst code = j.code || j.error?.code || j.error?.cause?.code || '';\nconst statusCode = { '42501': 403, 'P0002': 404, '55000': 409 }[code]\n  ?? (/not found/i.test(message) ? 404 : /only the current approver/i.test(message) ? 403 : 422);\nreturn [{ json: { statusCode, error: message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "8e6fde83-3010-5491-a47b-6b70fdc050e1",
+      "name": "Explain Error"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "d671ab13-a52f-5cf3-ad5d-a4c98821d0c2",
+      "name": "Error Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "GET dashboard-api/request": {
+      "main": [
+        [
+          {
+            "node": "Verify Sign-In",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Sign-In": {
+      "main": [
+        [
+          {
+            "node": "Signed In?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed In?": {
+      "main": [
+        [
+          {
+            "node": "DB - Get Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB - Get Request": {
+      "main": [
+        [
+          {
+            "node": "Visible?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Visible?": {
+      "main": [
+        [
+          {
+            "node": "200 Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "404 Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explain Error": {
+      "main": [
+        [
+          {
+            "node": "Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "DashApiRequest01",
+  "tags": []
+}

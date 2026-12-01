@@ -9,14 +9,22 @@
 # Usage:
 #   ./db/migrate-rds.ps1             # show migration status (default, read-only)
 #   ./db/migrate-rds.ps1 -Action up  # apply pending migrations
+#   ./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-direct-purchase.sql
+#                                    # run one SQL file with psql (stops on the first error)
 param(
-    [ValidateSet('status', 'up')]
+    [ValidateSet('status', 'up', 'sql')]
     [string]$Action = 'status',
+    [string]$File,
     [string]$ProjectName = 'st-marys-po',
     [string]$Region = 'us-east-1',
     [int]$LocalPort = 15432
 )
 $ErrorActionPreference = 'Stop'
+
+if ($Action -eq 'sql') {
+    if (-not $File -or -not (Test-Path $File -PathType Leaf)) { throw "-Action sql needs -File <path to a .sql file>" }
+    $File = (Resolve-Path $File).Path
+}
 
 function Invoke-Aws {
     $out = & aws @args --region $Region --output text
@@ -56,10 +64,17 @@ try {
     $pass = [uri]::EscapeDataString($secret.password)
     $env:DATABASE_URL = "postgres://${user}:${pass}@host.docker.internal:${LocalPort}/$($secret.dbname)?sslmode=require"
 
-    $migrations = Join-Path $PSScriptRoot 'migrations'
-    docker run --rm -e DATABASE_URL -v "${migrations}:/db/migrations:ro" `
-        ghcr.io/amacneil/dbmate:2 --migrations-dir /db/migrations --no-dump-schema $Action
-    if ($LASTEXITCODE -ne 0) { throw "dbmate $Action failed" }
+    if ($Action -eq 'sql') {
+        docker run --rm -e DATABASE_URL -v "${File}:/work/script.sql:ro" postgres:17-bookworm `
+            sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /work/script.sql'
+        if ($LASTEXITCODE -ne 0) { throw "psql failed on $File" }
+    }
+    else {
+        $migrations = Join-Path $PSScriptRoot 'migrations'
+        docker run --rm -e DATABASE_URL -v "${migrations}:/db/migrations:ro" `
+            ghcr.io/amacneil/dbmate:2 --migrations-dir /db/migrations --no-dump-schema $Action
+        if ($LASTEXITCODE -ne 0) { throw "dbmate $Action failed" }
+    }
 }
 finally {
     Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue

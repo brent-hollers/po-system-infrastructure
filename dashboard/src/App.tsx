@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { getMe, UnauthorizedError, type Me } from './api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiFor, getMe, UnauthorizedError, type Me } from './api';
 import { config } from './config';
 import { loadGoogleId } from './google';
 import { roleLabel, sortRoles } from './roles';
+import { linkProps, useRoute, type Route } from './router';
+import { NewRequest } from './views/NewRequest';
+import { RequestDetail } from './views/RequestDetail';
+import { RequestList } from './views/RequestList';
 
 type State =
   | { kind: 'starting' }
   | { kind: 'signed-out'; message?: string }
   | { kind: 'checking' }
-  | { kind: 'signed-in'; me: Me };
+  | { kind: 'signed-in'; me: Me; idToken: string };
 
 export function App() {
   const [state, setState] = useState<State>({ kind: 'starting' });
@@ -18,7 +22,7 @@ export function App() {
   const onCredential = useCallback(async (idToken: string) => {
     setState({ kind: 'checking' });
     try {
-      setState({ kind: 'signed-in', me: await getMe(idToken) });
+      setState({ kind: 'signed-in', me: await getMe(idToken), idToken });
     } catch (err) {
       const message =
         err instanceof UnauthorizedError
@@ -64,6 +68,12 @@ export function App() {
     setState({ kind: 'signed-out' });
   };
 
+  // Google ID tokens last an hour; when n8n stops accepting it, sign in again.
+  const onUnauthorized = useCallback(() => {
+    setState({ kind: 'signed-out', message: 'Your sign-in expired. Sign in again to continue.' });
+    window.google?.accounts.id.prompt();
+  }, []);
+
   return (
     <>
       <header className="bar">
@@ -77,19 +87,63 @@ export function App() {
         )}
       </header>
 
-      <main>
-        {(state.kind === 'starting' || state.kind === 'checking') && <p className="muted">Signing you in…</p>}
+      {(state.kind === 'starting' || state.kind === 'checking') && (
+        <main>
+          <p className="muted">Signing you in…</p>
+        </main>
+      )}
 
-        {state.kind === 'signed-out' && (
+      {state.kind === 'signed-out' && (
+        <main>
           <section className="card center">
             <h1>Purchasing Dashboard</h1>
             <p>Sign in with your St. Mary's Academy Google account.</p>
             <div ref={buttonRef} />
             {state.message && <p className="error">{state.message}</p>}
           </section>
-        )}
+        </main>
+      )}
 
-        {state.kind === 'signed-in' && <Profile me={state.me} />}
+      {state.kind === 'signed-in' && (
+        <SignedIn me={state.me} idToken={state.idToken} onUnauthorized={onUnauthorized} />
+      )}
+    </>
+  );
+}
+
+function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; onUnauthorized: () => void }) {
+  const route = useRoute();
+  const api = useMemo(() => apiFor(idToken), [idToken]);
+  const isApprover = me.roles.some((r) => r.role === 'principal' || r.role === 'department_approver');
+
+  const tab = (to: Route, label: string) => (
+    <a className={route.page === to.page ? 'tab active' : 'tab'} {...linkProps(to)}>
+      {label}
+    </a>
+  );
+
+  return (
+    <>
+      <nav className="tabs">
+        {tab({ page: 'my-requests' }, 'My requests')}
+        {tab({ page: 'new-request' }, 'New request')}
+        {isApprover && tab({ page: 'queue' }, 'Waiting on me')}
+        <span className="who-small" title={sortRoles(me.roles).map(roleLabel).join(', ')}>
+          {me.user.name}
+        </span>
+      </nav>
+      <main>
+        {route.page === 'my-requests' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="mine" />}
+        {route.page === 'queue' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="awaiting-me" />}
+        {route.page === 'new-request' && <NewRequest api={api} onUnauthorized={onUnauthorized} />}
+        {route.page === 'request' && <RequestDetail api={api} onUnauthorized={onUnauthorized} id={route.id} />}
+        {route.page === 'not-found' && (
+          <section className="card">
+            <h1>Page not found</h1>
+            <a {...linkProps({ page: 'my-requests' })}>Back to my requests</a>
+          </section>
+        )}
+        <Profile me={me} />
       </main>
     </>
   );
@@ -97,15 +151,14 @@ export function App() {
 
 function Profile({ me }: { me: Me }) {
   return (
-    <section className="card">
+    <section className="card profile">
       <div className="who">
         {me.user.picture && <img src={me.user.picture} alt="" referrerPolicy="no-referrer" />}
         <div>
-          <h1>{me.user.name}</h1>
+          <strong>{me.user.name}</strong>
           <p className="muted">{me.user.email}</p>
         </div>
       </div>
-      <h2>Your roles</h2>
       <ul className="roles">
         {sortRoles(me.roles).map((r) => (
           <li key={`${r.role}:${r.departmentId ?? ''}`}>{roleLabel(r)}</li>

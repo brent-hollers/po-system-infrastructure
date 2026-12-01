@@ -13,16 +13,177 @@ export interface Me {
   roles: RoleAssignment[];
 }
 
+export type RequestType = 'po_request' | 'direct_purchase' | 'reimbursement';
+
+export type RequestStatus =
+  | 'awaiting_department_approver'
+  | 'awaiting_principal'
+  | 'returned'
+  | 'approved'
+  | 'awaiting_vendor_verification'
+  | 'ordered'
+  | 'reimbursed'
+  | 'received'
+  | 'closed'
+  | 'declined'
+  | 'cancelled';
+
+export interface Account {
+  accountId: number;
+  code: string;
+  name: string | null;
+  departmentId: number;
+  department: string;
+}
+
+export interface Vendor {
+  vendorId: number;
+  name: string;
+  address: string | null;
+  cityStateZip: string | null;
+  phone: string | null;
+  webAddress: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+}
+
+export interface FormOptions {
+  accounts: Account[];
+  vendors: Vendor[];
+}
+
+export interface RequestSummary {
+  request_id: number;
+  request_number: string;
+  request_type: RequestType;
+  status: RequestStatus;
+  purpose: string;
+  department: string;
+  vendor: string;
+  requester_email: string;
+  requester_name: string | null;
+  total: number;
+  submitted_at: string;
+}
+
+export interface LineItem {
+  position: number;
+  accountId: number;
+  accountCode: string;
+  accountName: string | null;
+  quantity: number;
+  itemNumber: string | null;
+  description: string;
+  unitPrice: number;
+  link: string | null;
+  lineTotal: number;
+}
+
+export interface ApprovalStep {
+  step: number;
+  role: 'department_approver' | 'principal';
+  approverEmail: string;
+  approverName: string | null;
+  decision: 'approved' | null;
+  decidedAt: string | null;
+  current: boolean;
+}
+
+export interface HistoryEntry {
+  at: string;
+  actorEmail: string;
+  actorName: string | null;
+  action: string;
+  fromStatus: RequestStatus | null;
+  toStatus: RequestStatus | null;
+  note: string | null;
+}
+
+export interface PurchaseRequest {
+  requestId: number;
+  requestNumber: string;
+  requestType: RequestType;
+  status: RequestStatus;
+  purpose: string;
+  dateNeeded: string | null;
+  submittedAt: string;
+  requester: { email: string; name: string | null };
+  department: string;
+  vendor: Vendor;
+  lineItems: LineItem[];
+  subtotal: number;
+  shipping: number;
+  tax: number;
+  total: number;
+  approvalChain: ApprovalStep[];
+  history: HistoryEntry[];
+  canApprove: boolean;
+}
+
+export interface NewLineItem {
+  accountId: number;
+  quantity: number;
+  itemNumber: string;
+  description: string;
+  unitPrice: number;
+  link: string;
+}
+
+export interface NewRequest {
+  requestType: RequestType;
+  purpose: string;
+  dateNeeded: string;
+  vendorId: number;
+  shipping: number;
+  tax: number;
+  lineItems: NewLineItem[];
+}
+
+export interface Submitted {
+  requestId: number;
+  requestNumber: string;
+  status: RequestStatus;
+}
+
 export class UnauthorizedError extends Error {}
+export class NotFoundError extends Error {}
 
 // Every dashboard-api call carries the Google ID token; n8n verifies it.
-async function call<T>(path: string, idToken: string): Promise<T> {
+async function call<T>(path: string, idToken: string, body?: unknown): Promise<T> {
   const res = await fetch(`${config.apiBaseUrl}/${path}`, {
-    headers: { Authorization: `Bearer ${idToken}` },
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401) throw new UnauthorizedError('Your sign-in was not accepted.');
-  if (!res.ok) throw new Error(`The server returned ${res.status}.`);
+  if (!res.ok) {
+    // The database's messages are written for staff, so show them as they are.
+    const message = await res
+      .json()
+      .then((b: { error?: string }) => b.error)
+      .catch(() => undefined);
+    const err = message ?? `The server returned ${res.status}.`;
+    throw res.status === 404 ? new NotFoundError(err) : new Error(err);
+  }
   return res.json() as Promise<T>;
 }
 
 export const getMe = (idToken: string) => call<Me>('me', idToken);
+
+/** The dashboard API, bound to the signed-in user's ID token. */
+export function apiFor(idToken: string) {
+  return {
+    formOptions: () => call<FormOptions>('form-options', idToken),
+    listRequests: (scope: 'mine' | 'awaiting-me') =>
+      call<{ requests: RequestSummary[] }>(`requests?scope=${scope}`, idToken).then((r) => r.requests),
+    getRequest: (id: number) => call<PurchaseRequest>(`request?id=${encodeURIComponent(id)}`, idToken),
+    submitRequest: (request: NewRequest) => call<Submitted>('submit-request', idToken, request),
+    approve: (requestId: number) =>
+      call<Submitted>('record-decision', idToken, { requestId, decision: 'approve' }),
+  };
+}
+
+export type Api = ReturnType<typeof apiFor>;
