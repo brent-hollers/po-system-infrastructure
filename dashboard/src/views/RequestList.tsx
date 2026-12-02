@@ -1,4 +1,4 @@
-import type { Api, RequestSummary } from '../api';
+import type { Api, ListScope, RequestSummary } from '../api';
 import { dateTime, money, REQUEST_TYPES, STATUSES, statusClass } from '../format';
 import { linkProps } from '../router';
 import { useLoad } from '../useLoad';
@@ -6,7 +6,9 @@ import { useLoad } from '../useLoad';
 interface Props {
   api: Api;
   onUnauthorized: () => void;
-  scope: 'mine' | 'awaiting-me';
+  scope: ListScope;
+  /** For the 'department' list: the Departments the user approves for, for the heading. */
+  departments?: string[];
 }
 
 const COPY = {
@@ -18,17 +20,22 @@ const COPY = {
     title: 'Waiting on you',
     empty: 'Nothing is waiting for your approval.',
   },
+  department: {
+    title: 'Department requests',
+    empty: 'No Purchase Requests have been submitted for your Department yet.',
+  },
 };
 
-/** "My requests" for a Requester, or an approver's queue. */
-export function RequestList({ api, onUnauthorized, scope }: Props) {
+/** "My requests" for a Requester, an approver's queue, or every request for a Department Approver's Department. */
+export function RequestList({ api, onUnauthorized, scope, departments }: Props) {
   const [state, reload] = useLoad(() => api.listRequests(scope), onUnauthorized, [api, scope]);
   const copy = COPY[scope];
+  const title = scope === 'department' && departments?.length ? `${departments.join(' & ')} requests` : copy.title;
 
   return (
     <section className="card">
       <div className="card-head">
-        <h1>{copy.title}</h1>
+        <h1>{title}</h1>
         {scope === 'mine' && (
           <a className="button" {...linkProps({ page: 'new-request' })}>
             New request
@@ -48,7 +55,7 @@ export function RequestList({ api, onUnauthorized, scope }: Props) {
       {state.kind === 'ready' && state.data.length > 0 && (
         <ul className="requests">
           {state.data.map((r) => (
-            <Row key={r.request_id} r={r} showRequester={scope === 'awaiting-me'} />
+            <Row key={r.request_id} r={r} showRequester={scope !== 'mine'} />
           ))}
         </ul>
       )}

@@ -17,8 +17,9 @@ resolves the user's roles from Postgres with `roles_for(email)`.
 |------|-----|------|
 | `/dashboard/` | everyone | **My requests**: the signed-in user's Purchase Requests and their status |
 | `/dashboard/requests/new` | everyone | The request form. Request Type choice (Direct Purchase only, for now), one Account, a Vendor from the list, Line Items, shipping and tax |
-| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total and a status timeline; **Approve** when it's waiting on you. Approval emails link here |
+| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total, the Approval Chain (who has approved, when, and who's next) and a status timeline; **Approve** when it's waiting on you. Approval emails link here |
 | `/dashboard/queue` | Principal, Department Approvers | **Waiting on me**: requests whose current Approval Chain step is you |
+| `/dashboard/department` | Department Approvers | Every request for the Department you approve for, past and present (the tab is named for the Department, e.g. **Fine Arts**) |
 
 The dashboard checks nothing that matters: who can see or approve a request is decided by the
 database, and a page shows "not found" for a request the user may not see.
@@ -84,3 +85,37 @@ and loading the smoke fixtures (a **Smoke Test** Department with no Department A
 
 Before cutover (#18), delete the smoke requests and reset `request_number_counter` so real
 requests start at `PR-FY27-0001`.
+
+## Manual smoke checklist: Department Approver chains (#5)
+
+After applying the migration (`./db/migrate-rds.ps1 -Action up`) and loading the smoke fixtures
+(Accounts `SMOKE-FA-100` in Fine Arts and `SMOKE-ATH-100` in Athletics, and **Smoke Test Vendor**):
+
+```powershell
+./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-department-approvers.sql
+```
+
+The fixture prints each smoke Account's Department Approver and Principal; check they are rmiller@
+(Fine Arts), bschmitz@ (Athletics) and clf@. No workflow needs re-importing for #5.
+
+- [ ] As a staff member with no roles, submit a Direct Purchase on `SMOKE-FA-100`: status
+      **Awaiting Department Approver**; the Approval Chain on its page lists the Department Approver
+      (rmiller@, *Waiting*) then the Principal (clf@, *Not yet*)
+- [ ] rmiller@ receives one email linking to `/dashboard/requests/<id>`; clf@ receives nothing yet
+- [ ] As clf@, the request is **not** in **Waiting on me**; opening it shows no **Approve** button
+- [ ] As bschmitz@ (Athletic Director), opening the link shows **Request not found**
+- [ ] As rmiller@, **Waiting on me** lists it; **Approve**: status **Awaiting Principal**, it leaves
+      rmiller@'s queue
+- [ ] clf@ now receives one email linking to the request
+- [ ] As clf@, **Waiting on me** lists it; its page shows the Department Approver *Approved* with
+      the time in the Approval Chain, and *Approved by … · Department Approver* in the timeline
+- [ ] clf@ clicks **Approve**: status **Approved**; the Requester's page shows both approvals
+- [ ] As rmiller@, the **Fine Arts** tab lists every Fine Arts request, including the approved one,
+      and no Athletics or Smoke Test requests
+- [ ] Submit one on `SMOKE-ATH-100`: it goes to bschmitz@ first; as bschmitz@, the **Athletics** tab
+      lists it and no Fine Arts requests
+- [ ] As a staff member with no roles, or as clf@, there is no Department tab
+
+Before cutover (#18), deactivate the smoke Accounts
+(`UPDATE account SET active = false WHERE code LIKE 'SMOKE-%'`), delete the smoke requests and
+reset `request_number_counter`.

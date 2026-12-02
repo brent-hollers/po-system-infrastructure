@@ -24,7 +24,7 @@ n8n import:workflow --input=workflows/po-approval-workflow.json
 | `Dashboard API - Form Options.json` | `GET dashboard-api/form-options`: active Accounts and Vendors for the request form |
 | `Dashboard API - Submit Request.json` | `POST dashboard-api/submit-request`: the `submit-request` workflow; submits a Purchase Request, then emails the first approver |
 | `Dashboard API - Record Decision.json` | `POST dashboard-api/record-decision`: the `record-decision` workflow; Approve (Return/Decline come with #6), then emails the next approver if any |
-| `Dashboard API - Requests.json` | `GET dashboard-api/requests?scope=mine\|awaiting-me`: "My requests" or the approver's queue |
+| `Dashboard API - Requests.json` | `GET dashboard-api/requests?scope=mine\|awaiting-me\|department`: "My requests", the approver's queue, or a Department Approver's Department list |
 | `Dashboard API - Request.json` | `GET dashboard-api/request?id=N`: one request with Line Items, Vendor, Approval Chain and history; 404 if the user may not see it |
 | `Purchasing - Notify.json` | The `notify` sub-workflow: renders a templated email that links to the dashboard and sends it with Gmail |
 

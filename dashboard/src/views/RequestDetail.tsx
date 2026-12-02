@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NotFoundError, UnauthorizedError, type Api, type PurchaseRequest } from '../api';
+import { NotFoundError, UnauthorizedError, type Api, type HistoryEntry, type PurchaseRequest } from '../api';
 import { APPROVER_ROLES, date, dateTime, money, REQUEST_TYPES, STATUSES, statusClass } from '../format';
 import { linkProps } from '../router';
 import { useLoad } from '../useLoad';
@@ -58,6 +58,10 @@ function Detail({ api, onUnauthorized, r, onChanged }: { r: PurchaseRequest; onC
           </dd>
           <dt>Date needed</dt>
           <dd>{r.dateNeeded ? date(r.dateNeeded) : '—'}</dd>
+          <dt>Approval Chain</dt>
+          <dd>
+            <ApprovalChain r={r} />
+          </dd>
         </dl>
 
         <h2>Line Items</h2>
@@ -153,7 +157,36 @@ function ApproveBar({ api, onUnauthorized, r, onApproved }: { r: PurchaseRequest
   );
 }
 
+/** Each approver in order, and where each one stands: approved (when), waiting now, or still to come. */
+function ApprovalChain({ r }: { r: PurchaseRequest }) {
+  return (
+    <ol className="chain">
+      {r.approvalChain.map((s) => (
+        <li key={s.step} className={s.decision ? 'done' : s.current ? 'current' : 'upcoming'}>
+          {APPROVER_ROLES[s.role]}: {s.approverName || s.approverEmail}
+          <span className="muted small">
+            {' · '}
+            {s.decision === 'approved' && s.decidedAt
+              ? `Approved ${dateTime(s.decidedAt)}`
+              : s.current
+                ? 'Waiting'
+                : 'Not yet'}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const ACTIONS: Record<string, string> = { submitted: 'Submitted', approved: 'Approved' };
+
+/** For an approval, which approver gave it, from the step the request was waiting on. */
+function approverRole(h: HistoryEntry): string | undefined {
+  if (h.action !== 'approved') return undefined;
+  if (h.fromStatus === 'awaiting_department_approver') return APPROVER_ROLES.department_approver;
+  if (h.fromStatus === 'awaiting_principal') return APPROVER_ROLES.principal;
+  return undefined;
+}
 
 /** What has happened (the audit log), then who has it now. */
 function Timeline({ r }: { r: PurchaseRequest }) {
@@ -164,6 +197,7 @@ function Timeline({ r }: { r: PurchaseRequest }) {
       {r.history.map((h, i) => (
         <li key={i} className="done">
           <strong>{ACTIONS[h.action] ?? h.action}</strong> by {h.actorName || h.actorEmail}
+          {approverRole(h) && <span className="muted"> · {approverRole(h)}</span>}
           <div className="muted small">
             {dateTime(h.at)}
             {h.toStatus && <> · now {STATUSES[h.toStatus]}</>}
