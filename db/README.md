@@ -8,6 +8,7 @@ so this folder holds both the schema and the tests that pin those rules down.
 db/
 ├── migrations/      # dbmate SQL migrations — applied identically locally and to RDS
 ├── tests/           # pgTAP tests, one file per area, run by pg_prove
+├── fixtures/        # hand-run SQL for manual smoke tests (never applied by dbmate)
 ├── Dockerfile       # postgres:17 + pgTAP + pg_prove
 ├── compose.yml      # throwaway db → migrate → tests
 ├── test.ps1/.sh     # the one command
@@ -15,6 +16,26 @@ db/
 ```
 
 The only prerequisite for tests is Docker.
+
+## Public interface
+
+n8n calls only these functions; tables are internal and may change. Each takes the signed-in
+staff member's email and decides for itself what that person may see or do.
+
+| Function | What it does |
+|----------|--------------|
+| `roles_for(email)` | The roles a staff member holds (always includes `requester`) |
+| `form_options()` | Active Accounts (with Department) and Vendors for the request form |
+| `submit_request(email, name, request jsonb)` | Validates the form, assigns the next fiscal-year Request Number (`PR-FY27-0001`; the fiscal year starts July 1, school time), builds the Approval Chain from the role assignments, and returns `{ requestId, requestNumber, status, notify }` |
+| `record_decision(email, request_id, 'approve', note)` | Approves as the current approver only, moving to the next step or to Approved; returns `{ …, status, notify }` |
+| `list_requests(email, 'mine' \| 'awaiting_me')` | The user's own requests, or those waiting on them |
+| `get_request(email, request_id)` | One request with Line Items, Vendor, Approval Chain and history, or `NULL` if the user may not see it |
+
+Status changes happen only inside these functions, through `set_request_status()`, which also
+writes the audit log in the same transaction. A trigger refuses any other `UPDATE` of a request's
+status, and the audit log refuses `UPDATE` and `DELETE` (ADR-0001). Errors use SQLSTATE `22023`
+for form checks, `42501` for permission, `P0002` for a request the user can't see and `55000`
+for a request in the wrong state; their messages are written to be shown to staff.
 
 ## Run the tests
 
@@ -73,6 +94,12 @@ You need the AWS CLI v2, the Session Manager plugin, Docker, and AWS credentials
 ```
 
 Run the test suite first; migrations that pass locally run unchanged on RDS.
+
+To run a one-off SQL file (such as a smoke-test fixture) through the same tunnel:
+
+```powershell
+./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-direct-purchase.sql
+```
 
 ## Connect n8n
 

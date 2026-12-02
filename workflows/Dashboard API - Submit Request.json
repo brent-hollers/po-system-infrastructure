@@ -1,0 +1,425 @@
+{
+  "name": "Dashboard API - Submit Request",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "dashboard-api/submit-request",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://purchases.smaschool.org,http://localhost:5173"
+        },
+        "httpMethod": "POST"
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5f461374-e758-539c-86bd-a6883bb072ce",
+      "name": "POST dashboard-api/submit-request",
+      "webhookId": "75c525fd-32b1-56d4-9f83-4a2e68b89601"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DashVerifySignIn",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "authorization": "={{ $json.headers.authorization }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "authorization",
+              "displayName": "authorization",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "8708b502-bb37-591e-9de6-c54aec307ea0",
+      "name": "Verify Sign-In"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "991c7da8-a180-585d-b341-b089699012c2",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "d11ec82b-3364-5153-b41f-271d3f961bc2",
+      "name": "Signed In?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unauthorized', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        200
+      ],
+      "id": "49064b93-d84d-5a14-b3bb-a65a0b6bd2ea",
+      "name": "401 Unauthorized"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT submit_request($1, $2, $3::jsonb) AS result;",
+        "options": {
+          "queryReplacement": "={{ [$('Verify Sign-In').first().json.user.email, $('Verify Sign-In').first().json.user.name || '', JSON.stringify($('POST dashboard-api/submit-request').first().json.body || {})] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "897489b2-ade7-51c4-9121-f73a9f6e979a",
+      "name": "DB - Submit Request",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ requestId: $json.result.requestId, requestNumber: $json.result.requestNumber, status: $json.result.status }) }}",
+        "options": {
+          "responseCode": 201,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "3ab8ed46-0861-5fe2-aa6d-d8191e9bbe2a",
+      "name": "201 Submitted"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT get_request($1, $2) AS request;",
+        "options": {
+          "queryReplacement": "={{ [$('Verify Sign-In').first().json.user.email, $('DB - Submit Request').first().json.result.requestId] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1100,
+        -100
+      ],
+      "id": "e29d065d-0440-5c01-92ab-d870e752e9b4",
+      "name": "DB - Request for Email",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One email per person the database said to notify. The database decides who;\n// this only shapes the data for the Notify sub-workflow.\nconst result = $('DB - Submit Request').first().json.result;\nconst request = $input.first().json.request;\nreturn (result.notify || []).map((n) => ({ json: {\n  template: n.reason,\n  to: n.email,\n  toName: n.name || '',\n  request,\n} }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ],
+      "id": "db0c0eb7-96a2-562d-89c4-bce60ea1f35a",
+      "name": "Who to Notify"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "PurchasingNotify",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "template": "={{ $json.template }}",
+            "to": "={{ $json.to }}",
+            "toName": "={{ $json.toName }}",
+            "request": "={{ $json.request }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "template",
+              "displayName": "template",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "to",
+              "displayName": "to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "toName",
+              "displayName": "toName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "request",
+              "displayName": "request",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        -100
+      ],
+      "id": "4085878c-4539-5170-93cb-d5211a03c5e1",
+      "name": "Notify"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The database refused the call. Its messages are written for staff, so pass them on.\nconst j = $input.first().json;\nconst message = typeof j.error === 'string' ? j.error : (j.message || j.error?.message || 'Something went wrong.');\nconst code = j.code || j.error?.code || j.error?.cause?.code || '';\nconst statusCode = { '42501': 403, 'P0002': 404, '55000': 409 }[code]\n  ?? (/not found/i.test(message) ? 404 : /only the current approver/i.test(message) ? 403 : 422);\nreturn [{ json: { statusCode, error: message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "85f4a479-cdff-5395-b816-adb30a36f4f4",
+      "name": "Explain Error"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "a1136719-8f47-5195-8d0f-5d093f1dd941",
+      "name": "Error Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "POST dashboard-api/submit-request": {
+      "main": [
+        [
+          {
+            "node": "Verify Sign-In",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Sign-In": {
+      "main": [
+        [
+          {
+            "node": "Signed In?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed In?": {
+      "main": [
+        [
+          {
+            "node": "DB - Submit Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB - Submit Request": {
+      "main": [
+        [
+          {
+            "node": "201 Submitted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "201 Submitted": {
+      "main": [
+        [
+          {
+            "node": "DB - Request for Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB - Request for Email": {
+      "main": [
+        [
+          {
+            "node": "Who to Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Who to Notify": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explain Error": {
+      "main": [
+        [
+          {
+            "node": "Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "DashApiSubmit001",
+  "tags": []
+}

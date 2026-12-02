@@ -10,8 +10,9 @@ po-system-infrastructure/
 ├── db/
 │   ├── migrations/                   # dbmate SQL migrations (local + RDS)
 │   ├── tests/                        # pgTAP database tests
+│   ├── fixtures/                     # Hand-run SQL for manual smoke tests
 │   ├── test.ps1 / test.sh            # One command: throwaway Postgres → migrate → test
-│   └── migrate-rds.ps1               # Apply migrations to RDS via SSM tunnel
+│   └── migrate-rds.ps1               # Apply migrations (or run a SQL file) on RDS via SSM tunnel
 ├── diagrams/
 │   ├── generate_diagrams.py          # Python script to render architecture diagrams
 │   ├── requirements.txt

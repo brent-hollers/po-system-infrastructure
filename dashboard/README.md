@@ -11,6 +11,18 @@ sends the Google ID token as `Authorization: Bearer <token>`; every webhook pass
 which rejects anything that isn't a valid, verified `@smaschool.org` sign-in for this app and
 resolves the user's roles from Postgres with `roles_for(email)`.
 
+## Pages
+
+| Path | Who | What |
+|------|-----|------|
+| `/dashboard/` | everyone | **My requests**: the signed-in user's Purchase Requests and their status |
+| `/dashboard/requests/new` | everyone | The request form. Request Type choice (Direct Purchase only, for now), one Account, a Vendor from the list, Line Items, shipping and tax |
+| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total and a status timeline; **Approve** when it's waiting on you. Approval emails link here |
+| `/dashboard/queue` | Principal, Department Approvers | **Waiting on me**: requests whose current Approval Chain step is you |
+
+The dashboard checks nothing that matters: who can see or approve a request is decided by the
+database, and a page shows "not found" for a request the user may not see.
+
 ## Develop
 
 ```powershell
@@ -33,7 +45,7 @@ on every PR that touches `dashboard/`, and on push to `main` syncs `dist/` to
 A CloudFront Function (`infrastructure/modules/frontend`) serves `/dashboard/index.html` for
 `/dashboard/` and any route under it.
 
-## Manual smoke checklist
+## Manual smoke checklist: sign-in (#3)
 
 After deploying the dashboard, importing the workflows and running the migrations on RDS:
 
@@ -44,3 +56,31 @@ After deploying the dashboard, importing the workflows and running the migration
 - [ ] Sign in as the Principal (clf@): **Principal** and **Requester**
 - [ ] Sign out returns to the sign-in screen and doesn't silently sign back in
 - [ ] `/` still shows the current request form
+
+## Manual smoke checklist: Direct Purchase (#4)
+
+After applying the migration, importing the workflows (see [workflows/README.md](../workflows/README.md#import-one-time))
+and loading the smoke fixtures (a **Smoke Test** Department with no Department Approver, Account
+`SMOKE-100` and **Smoke Test Vendor**):
+
+```powershell
+./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-direct-purchase.sql
+```
+
+- [ ] As a staff member with no roles, **New request** shows the three Request Types with only
+      Direct Purchase selectable
+- [ ] Submit a Direct Purchase on `SMOKE-100` / Smoke Test Vendor with two Line Items, shipping and tax:
+      the page shows a Request Number `PR-FY27-NNNN`, **Awaiting Principal**, and the right total
+- [ ] **My requests** lists it; the timeline shows *Submitted* and *Waiting on the Principal*
+- [ ] clf@ receives one email that links to `/dashboard/requests/<id>`; the email has no approve
+      link, and opening it signed out asks for sign-in
+- [ ] As another staff member, opening that link shows **Request not found**
+- [ ] As clf@, **Waiting on me** lists the request; its page shows Line Items, Account, Vendor,
+      total and history, and an **Approve** button
+- [ ] As Accounts Payable (pdelpilar@), the request opens but has no **Approve** button; forcing
+      `POST dashboard-api/record-decision` with their token returns **403**
+- [ ] clf@ clicks **Approve**: status **Approved**, it leaves **Waiting on me**
+- [ ] Back as the Requester, the timeline shows *Approved* by clf@ with the time
+
+Before cutover (#18), delete the smoke requests and reset `request_number_counter` so real
+requests start at `PR-FY27-0001`.
