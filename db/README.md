@@ -27,8 +27,8 @@ staff member's email and decides for itself what that person may see or do.
 | `roles_for(email)` | The roles a staff member holds (always includes `requester`) |
 | `form_options()` | Active Accounts (with Department) and Vendors for the request form |
 | `submit_request(email, name, request jsonb)` | Validates the form, assigns the next fiscal-year Request Number (`PR-FY27-0001`; the fiscal year starts July 1, school time), builds the Approval Chain from the role assignments, and returns `{ requestId, requestNumber, status, notify }` |
-| `record_decision(email, request_id, 'approve', note)` | Approves as the current approver only, moving to the next step or to Approved; returns `{ …, status, notify }` |
-| `list_requests(email, 'mine' \| 'awaiting_me')` | The user's own requests, or those waiting on them |
+| `record_decision(email, request_id, 'approve', note)` | Approves as the current approver only, moving to the next step (Department Approver → Principal) or to Approved; returns `{ …, status, notify }`, where `notify` is the next approver |
+| `list_requests(email, 'mine' \| 'awaiting_me' \| 'department')` | The user's own requests, those waiting on them, or every request (past and present) for the Departments they are Department Approver for |
 | `get_request(email, request_id)` | One request with Line Items, Vendor, Approval Chain and history, or `NULL` if the user may not see it |
 
 Status changes happen only inside these functions, through `set_request_status()`, which also
