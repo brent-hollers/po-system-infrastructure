@@ -51,6 +51,30 @@ resource "aws_s3_bucket_policy" "frontend" {
   depends_on = [aws_s3_bucket_public_access_block.frontend]
 }
 
+# The dashboard is a single-page app under /dashboard/. S3 has no directory
+# index, so without this /dashboard/ (and any deep link under it) would 403 and
+# fall through to the site-wide error page — the old request form at /index.html.
+resource "aws_cloudfront_function" "dashboard_index" {
+  name    = "${var.project_name}-dashboard-index"
+  runtime = "cloudfront-js-2.0"
+  comment = "Serve /dashboard/index.html for dashboard routes"
+  publish = true
+  code    = <<-EOT
+    function handler(event) {
+      var request = event.request;
+      var uri = request.uri;
+      if (uri === '/dashboard') {
+        return { statusCode: 301, statusDescription: 'Moved Permanently', headers: { location: { value: '/dashboard/' } } };
+      }
+      // Paths without a file extension are app routes, not assets.
+      if (uri.indexOf('/dashboard/') === 0 && uri.split('/').pop().indexOf('.') === -1) {
+        request.uri = '/dashboard/index.html';
+      }
+      return request;
+    }
+  EOT
+}
+
 # CloudFront Distribution
 resource "aws_cloudfront_distribution" "frontend" {
   enabled             = true
@@ -75,6 +99,11 @@ resource "aws_cloudfront_distribution" "frontend" {
       cookies {
         forward = "none"
       }
+    }
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.dashboard_index.arn
     }
 
     min_ttl     = 0
