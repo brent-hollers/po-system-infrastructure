@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NotFoundError, UnauthorizedError, type Api, type HistoryEntry, type PurchaseRequest } from '../api';
+import { NotFoundError, UnauthorizedError, type Api, type Decision, type HistoryEntry, type PurchaseRequest } from '../api';
 import { APPROVER_ROLES, date, dateTime, money, REQUEST_TYPES, STATUSES, statusClass } from '../format';
 import { linkProps } from '../router';
 import { useLoad } from '../useLoad';
@@ -44,7 +44,8 @@ function Detail({ api, onUnauthorized, r, onChanged }: { r: PurchaseRequest; onC
           <span className={statusClass(r.status)}>{STATUSES[r.status]}</span>
         </div>
 
-        {r.canApprove && <ApproveBar api={api} onUnauthorized={onUnauthorized} r={r} onApproved={onChanged} />}
+        <Outcome r={r} />
+        {r.canApprove && <DecisionBar api={api} onUnauthorized={onUnauthorized} r={r} onDecided={onChanged} />}
 
         <dl className="facts">
           <dt>Purpose</dt>
@@ -129,29 +130,128 @@ function Detail({ api, onUnauthorized, r, onChanged }: { r: PurchaseRequest; onC
   );
 }
 
-function ApproveBar({ api, onUnauthorized, r, onApproved }: { r: PurchaseRequest; onApproved: () => void } & Omit<Props, 'id'>) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+/** The latest entry with this action, e.g. the Return or Decline that put the request where it is. */
+function latest(r: PurchaseRequest, action: string): HistoryEntry | undefined {
+  return [...r.history].reverse().find((h) => h.action === action);
+}
 
-  const approve = async () => {
-    setBusy(true);
+/** Why a Returned or Declined request stopped, with the approver's note or reason. */
+function Outcome({ r }: { r: PurchaseRequest }) {
+  if (r.status !== 'returned' && r.status !== 'declined') return null;
+  const h = latest(r, r.status);
+  const who = h ? h.actorName || h.actorEmail : 'An approver';
+  return (
+    <div className={r.status === 'declined' ? 'banner bad' : 'banner waiting'}>
+      <strong>
+        {r.status === 'declined' ? `Declined by ${who}` : `Returned for changes by ${who}`}
+        {h && <span className="muted small"> · {dateTime(h.at)}</span>}
+      </strong>
+      {h?.note && (
+        <div className="note">
+          <span className="muted small block">{r.status === 'declined' ? 'Reason' : 'What to change'}</span>
+          {h.note}
+        </div>
+      )}
+      {r.canResubmit && (
+        <p>
+          <a className="button" {...linkProps({ page: 'edit-request', id: r.requestId })}>
+            Edit and resubmit
+          </a>
+        </p>
+      )}
+      {r.status === 'returned' && !r.canResubmit && <p className="muted small">Waiting for the Requester to edit and resubmit it.</p>}
+    </div>
+  );
+}
+
+const DECISIONS: Record<Exclude<Decision, 'approve'>, { button: string; busy: string; label: string; placeholder: string }> = {
+  return: {
+    button: 'Return for changes',
+    busy: 'Returning…',
+    label: 'What should the Requester change?',
+    placeholder: 'They will be emailed this note and can edit and resubmit. It then comes back to you.',
+  },
+  decline: {
+    button: 'Decline',
+    busy: 'Declining…',
+    label: 'Reason for declining',
+    placeholder: 'The Requester will be emailed this reason. Declining is final.',
+  },
+};
+
+/** Approve, Return (with a note) or Decline (with a reason), for the current approver. */
+function DecisionBar({ api, onUnauthorized, r, onDecided }: { r: PurchaseRequest; onDecided: () => void } & Omit<Props, 'id'>) {
+  const [busy, setBusy] = useState<Decision>();
+  const [error, setError] = useState<string>();
+  const [open, setOpen] = useState<Exclude<Decision, 'approve'>>();
+  const [note, setNote] = useState('');
+
+  const decide = async (decision: Decision) => {
+    setBusy(decision);
     setError(undefined);
     try {
-      await api.approve(r.requestId);
-      onApproved();
+      await api.decide(r.requestId, decision, decision === 'approve' ? '' : note);
+      onDecided();
     } catch (err) {
       if (err instanceof UnauthorizedError) return onUnauthorized();
       setError((err as Error).message);
-      setBusy(false);
+      setBusy(undefined);
     }
+  };
+
+  const choose = (d: Exclude<Decision, 'approve'> | undefined) => {
+    setOpen(d);
+    setNote('');
+    setError(undefined);
   };
 
   return (
     <div className="approve">
-      <p>This request is waiting for your approval.</p>
-      <button onClick={approve} disabled={busy}>
-        {busy ? 'Approving…' : `Approve ${money(r.total)}`}
-      </button>
+      <div className="approve-row">
+        <p>This request is waiting for your approval.</p>
+        <div className="decisions">
+          <button onClick={() => decide('approve')} disabled={!!busy || !!open}>
+            {busy === 'approve' ? 'Approving…' : `Approve ${money(r.total)}`}
+          </button>
+          <button className="secondary" onClick={() => choose('return')} disabled={!!busy || open === 'return'}>
+            Return
+          </button>
+          <button className="danger-outline" onClick={() => choose('decline')} disabled={!!busy || open === 'decline'}>
+            Decline
+          </button>
+        </div>
+      </div>
+      {open && (
+        <form
+          className="decision-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void decide(open);
+          }}
+        >
+          <label>
+            <span>
+              {DECISIONS[open].label} <span className="req">*</span>
+            </span>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              required
+              rows={3}
+              autoFocus
+              placeholder={DECISIONS[open].placeholder}
+            />
+          </label>
+          <div className="actions">
+            <button type="button" className="text" onClick={() => choose(undefined)} disabled={!!busy}>
+              Cancel
+            </button>
+            <button type="submit" className={open === 'decline' ? 'danger' : ''} disabled={!!busy || note.trim() === ''}>
+              {busy === open ? DECISIONS[open].busy : DECISIONS[open].button}
+            </button>
+          </div>
+        </form>
+      )}
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -162,12 +262,12 @@ function ApprovalChain({ r }: { r: PurchaseRequest }) {
   return (
     <ol className="chain">
       {r.approvalChain.map((s) => (
-        <li key={s.step} className={s.decision ? 'done' : s.current ? 'current' : 'upcoming'}>
+        <li key={s.step} className={s.decision === 'declined' ? 'declined' : s.decision ? 'done' : s.current ? 'current' : 'upcoming'}>
           {APPROVER_ROLES[s.role]}: {s.approverName || s.approverEmail}
           <span className="muted small">
             {' · '}
-            {s.decision === 'approved' && s.decidedAt
-              ? `Approved ${dateTime(s.decidedAt)}`
+            {s.decision && s.decidedAt
+              ? `${STEP_DECISIONS[s.decision]} ${dateTime(s.decidedAt)}`
               : s.current
                 ? 'Waiting'
                 : 'Not yet'}
@@ -178,11 +278,19 @@ function ApprovalChain({ r }: { r: PurchaseRequest }) {
   );
 }
 
-const ACTIONS: Record<string, string> = { submitted: 'Submitted', approved: 'Approved' };
+const STEP_DECISIONS = { approved: 'Approved', returned: 'Returned', declined: 'Declined' } as const;
 
-/** For an approval, which approver gave it, from the step the request was waiting on. */
+const ACTIONS: Record<string, string> = {
+  submitted: 'Submitted',
+  approved: 'Approved',
+  returned: 'Returned for changes',
+  declined: 'Declined',
+  resubmitted: 'Resubmitted',
+};
+
+/** For an approver's decision, which approver made it, from the step the request was waiting on. */
 function approverRole(h: HistoryEntry): string | undefined {
-  if (h.action !== 'approved') return undefined;
+  if (!['approved', 'returned', 'declined'].includes(h.action)) return undefined;
   if (h.fromStatus === 'awaiting_department_approver') return APPROVER_ROLES.department_approver;
   if (h.fromStatus === 'awaiting_principal') return APPROVER_ROLES.principal;
   return undefined;
@@ -195,14 +303,20 @@ function Timeline({ r }: { r: PurchaseRequest }) {
   return (
     <ol className="timeline">
       {r.history.map((h, i) => (
-        <li key={i} className="done">
+        <li key={i} className={h.action === 'declined' ? 'declined' : h.action === 'returned' ? 'returned' : 'done'}>
           <strong>{ACTIONS[h.action] ?? h.action}</strong> by {h.actorName || h.actorEmail}
           {approverRole(h) && <span className="muted"> · {approverRole(h)}</span>}
           <div className="muted small">
             {dateTime(h.at)}
             {h.toStatus && <> · now {STATUSES[h.toStatus]}</>}
           </div>
-          {h.note && <div className="note">{h.note}</div>}
+          {h.note && (
+            <div className="note">
+              {h.action === 'declined' && <span className="muted small block">Reason</span>}
+              {h.action === 'returned' && <span className="muted small block">What to change</span>}
+              {h.note}
+            </div>
+          )}
         </li>
       ))}
       {waiting && (

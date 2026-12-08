@@ -10,6 +10,7 @@ export type Route =
   | { page: 'queue' }
   | { page: 'department' }
   | { page: 'request'; id: number }
+  | { page: 'edit-request'; id: number }
   | { page: 'not-found' };
 
 export function parse(pathname: string): Route {
@@ -20,6 +21,8 @@ export function parse(pathname: string): Route {
   if (parts[0] === 'requests' && parts[1] === 'new' && parts.length === 2) return { page: 'new-request' };
   if (parts[0] === 'requests' && /^\d+$/.test(parts[1] ?? '') && parts.length === 2)
     return { page: 'request', id: Number(parts[1]) };
+  if (parts[0] === 'requests' && /^\d+$/.test(parts[1] ?? '') && parts[2] === 'edit' && parts.length === 3)
+    return { page: 'edit-request', id: Number(parts[1]) };
   if (parts[0] === 'queue' && parts.length === 1) return { page: 'queue' };
   if (parts[0] === 'department' && parts.length === 1) return { page: 'department' };
   return { page: 'not-found' };
@@ -37,6 +40,8 @@ export function href(route: Route): string {
       return `${BASE}/department`;
     case 'request':
       return `${BASE}/requests/${route.id}`;
+    case 'edit-request':
+      return `${BASE}/requests/${route.id}/edit`;
     default:
       return `${BASE}/`;
   }

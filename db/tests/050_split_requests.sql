@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 
-SELECT plan(15);
+SELECT plan(20);
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 INSERT INTO account (code, name, department_id) VALUES
@@ -107,6 +107,29 @@ SELECT is((record_decision('rmiller@smaschool.org', pg_temp.id('split'), 'approv
     'awaiting_principal', 'the Department Approver approves the Split Request');
 SELECT is((record_decision('clf@smaschool.org', pg_temp.id('split'), 'approve'))->>'status', 'approved',
     'a Split Request is approved through the same Approval Chain as any other');
+
+-- ── Returned and resubmitted (with #6) ──────────────────────────────────────
+INSERT INTO req VALUES ('returned', submit_request('teacher@smaschool.org', NULL,
+    pg_temp.form(pg_temp.item('FA-200', 'Paint', 1, 10),
+                 pg_temp.item('FA-210', 'Fabric', 1, 10))));
+SELECT is((record_decision('rmiller@smaschool.org', pg_temp.id('returned'), 'return', 'Add the thread'))->>'status',
+    'returned', 'the Department Approver Returns a Split Request');
+SELECT is((resubmit_request('teacher@smaschool.org', pg_temp.id('returned'),
+              pg_temp.form(pg_temp.item('FA-200', 'Paint', 1, 10),
+                           pg_temp.item('FA-210', 'Fabric', 1, 10),
+                           pg_temp.item('FA-210', 'Thread', 3, 2))))->>'status',
+    'awaiting_department_approver',
+    'a Returned Split Request is resubmitted to the Department Approver who Returned it');
+SELECT is(pg_temp.accounts('teacher@smaschool.org', 'returned'), ARRAY['FA-200', 'FA-210', 'FA-210'],
+    'resubmitting keeps each Line Item''s own Account');
+SELECT is((record_decision('rmiller@smaschool.org', pg_temp.id('returned'), 'return', 'One more change'))->>'status',
+    'returned', 'and Returns it again');
+SELECT throws_ok(
+    format($$ SELECT resubmit_request('teacher@smaschool.org', %s,
+                     pg_temp.form(pg_temp.item('FA-200', 'Paint', 1, 10),
+                                  pg_temp.item('ATH-300', 'Cones', 1, 10))) $$, pg_temp.id('returned')),
+    '22023', 'All Accounts on a request must belong to one Department; submit one request per Department',
+    'a resubmitted Split Request still cannot span Departments');
 
 SELECT * FROM finish();
 ROLLBACK;
