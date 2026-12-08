@@ -87,7 +87,7 @@ export interface ApprovalStep {
   role: 'department_approver' | 'principal';
   approverEmail: string;
   approverName: string | null;
-  decision: 'approved' | null;
+  decision: 'approved' | 'returned' | 'declined' | null;
   decidedAt: string | null;
   current: boolean;
 }
@@ -112,6 +112,7 @@ export interface PurchaseRequest {
   submittedAt: string;
   requester: { email: string; name: string | null };
   department: string;
+  departmentId: number;
   vendor: Vendor;
   lineItems: LineItem[];
   subtotal: number;
@@ -120,7 +121,10 @@ export interface PurchaseRequest {
   total: number;
   approvalChain: ApprovalStep[];
   history: HistoryEntry[];
+  /** The signed-in user is the current approver: they may Approve, Return or Decline. */
   canApprove: boolean;
+  /** The signed-in user is the Requester and the request is Returned. */
+  canResubmit: boolean;
 }
 
 export interface NewLineItem {
@@ -141,6 +145,9 @@ export interface NewRequest {
   tax: number;
   lineItems: NewLineItem[];
 }
+
+/** An approver's decision. Return needs a note for the Requester; Decline needs a reason. */
+export type Decision = 'approve' | 'return' | 'decline';
 
 export interface Submitted {
   requestId: number;
@@ -184,8 +191,11 @@ export function apiFor(idToken: string) {
       call<{ requests: RequestSummary[] }>(`requests?scope=${scope}`, idToken).then((r) => r.requests),
     getRequest: (id: number) => call<PurchaseRequest>(`request?id=${encodeURIComponent(id)}`, idToken),
     submitRequest: (request: NewRequest) => call<Submitted>('submit-request', idToken, request),
-    approve: (requestId: number) =>
-      call<Submitted>('record-decision', idToken, { requestId, decision: 'approve' }),
+    decide: (requestId: number, decision: Decision, note = '') =>
+      call<Submitted>('record-decision', idToken, { requestId, decision, note }),
+    /** Resubmit a Returned request with the edited form. */
+    resubmitRequest: (requestId: number, request: NewRequest) =>
+      call<Submitted & { chainRestarted: boolean }>('resubmit-request', idToken, { ...request, requestId }),
   };
 }
 

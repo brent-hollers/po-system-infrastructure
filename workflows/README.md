@@ -23,10 +23,11 @@ n8n import:workflow --input=workflows/po-approval-workflow.json
 | `Dashboard API - Me.json` | `GET /webhook/dashboard-api/me`: the signed-in user's name and roles |
 | `Dashboard API - Form Options.json` | `GET dashboard-api/form-options`: active Accounts and Vendors for the request form |
 | `Dashboard API - Submit Request.json` | `POST dashboard-api/submit-request`: the `submit-request` workflow; submits a Purchase Request, then emails the first approver |
-| `Dashboard API - Record Decision.json` | `POST dashboard-api/record-decision`: the `record-decision` workflow; Approve (Return/Decline come with #6), then emails the next approver if any |
+| `Dashboard API - Record Decision.json` | `POST dashboard-api/record-decision` with `{ requestId, decision: 'approve' \| 'return' \| 'decline', note }`: the `record-decision` workflow. Approve emails the next approver if any; Return (note required) and Decline (reason required) email the Requester |
+| `Dashboard API - Resubmit Request.json` | `POST dashboard-api/resubmit-request` with the request form plus `requestId`: the Requester resubmits a Returned request, then the approver it resumes at (or the first approver of a restarted chain) is emailed |
 | `Dashboard API - Requests.json` | `GET dashboard-api/requests?scope=mine\|awaiting-me\|department`: "My requests", the approver's queue, or a Department Approver's Department list |
 | `Dashboard API - Request.json` | `GET dashboard-api/request?id=N`: one request with Line Items, Vendor, Approval Chain and history; 404 if the user may not see it |
-| `Purchasing - Notify.json` | The `notify` sub-workflow: renders a templated email that links to the dashboard and sends it with Gmail |
+| `Purchasing - Notify.json` | The `notify` sub-workflow: renders a templated email (`approval_needed`, `resubmitted`, `returned`, `declined`) that links to the dashboard and sends it with Gmail |
 
 ## Dashboard webhooks
 
@@ -51,19 +52,37 @@ node; change them there if the OAuth client changes.
 ### No rules in workflows
 
 Webhooks never decide anything themselves (ADR-0001). Each one calls a single database
-function as the signed-in user's email — `submit_request`, `record_decision`, `list_requests`,
-`get_request`, `form_options` — and passes the result on. Who may see or approve a request, the
+function as the signed-in user's email — `submit_request`, `resubmit_request`, `record_decision`,
+`list_requests`, `get_request`, `form_options` — and passes the result on. Who may see or approve a request, the
 Request Number, the Approval Chain, and every status change are decided inside Postgres; no
 workflow runs an `UPDATE` (a trigger refuses direct status updates anyway). The functions return
 who to email (`notify: [{ email, name, reason }]`) and the workflow only sends it.
 
 When the database refuses a call, its message is written for staff, so the webhook returns it as
-`{ "error": "…" }`: **403** for "only the current approver", **404** for a request the user can't
-see, **409** for a request that isn't waiting for approval, **422** for anything else (form checks).
+`{ "error": "…" }`: **403** for "only the current approver" or "only the Requester", **404** for a
+request the user can't see, **409** for a request in the wrong state (not waiting for approval, or
+not Returned), **422** for anything else (form checks, a missing reason or note).
 
 Emails go through **Purchasing - Notify**: it takes `template`, `to`, `toName` and the `request`
 (as returned by `get_request`), and every email links to
 `https://purchases.smaschool.org/dashboard/requests/<id>`. Emails never carry an action link.
+
+| Template | To | When |
+|----------|----|------|
+| `approval_needed` | the approver whose step it is | Submitted, approved by the previous step, or resubmitted after a Department change restarted the chain |
+| `resubmitted` | the approver who Returned it | The Requester resubmitted a Returned request |
+| `returned` | the Requester | Returned; quotes the approver's note and links to the request, where the Requester edits and resubmits |
+| `declined` | the Requester | Declined; quotes the reason |
+
+The reason or note is read from the request's timeline (`history`), where the database writes it
+with the Decline or Return.
+
+### No decisions by email
+
+Approve, Return and Decline happen only on the dashboard, after signing in. No dashboard or Purchasing
+workflow reads the mailbox: there is no Gmail trigger, no polling for replies, and no "reply DECLINE" path. Replying to
+a notification does nothing. (The legacy `PO Workflow.json`, which still declines by a polled Gmail
+reply, keeps serving the old form only until the cutover, #18, deactivates it.)
 
 ### Import (one time)
 

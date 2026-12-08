@@ -4,7 +4,7 @@ import { config } from './config';
 import { loadGoogleId } from './google';
 import { roleLabel, sortRoles } from './roles';
 import { linkProps, useRoute, type Route } from './router';
-import { NewRequest } from './views/NewRequest';
+import { EditRequest, NewRequest } from './views/NewRequest';
 import { RequestDetail } from './views/RequestDetail';
 import { RequestList } from './views/RequestList';
 
@@ -142,6 +142,7 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
         )}
         {route.page === 'new-request' && <NewRequest api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'request' && <RequestDetail api={api} onUnauthorized={onUnauthorized} id={route.id} />}
+        {route.page === 'edit-request' && <EditRequest api={api} onUnauthorized={onUnauthorized} id={route.id} />}
         {route.page === 'not-found' && (
           <section className="card">
             <h1>Page not found</h1>

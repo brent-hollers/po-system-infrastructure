@@ -27,9 +27,10 @@ staff member's email and decides for itself what that person may see or do.
 | `roles_for(email)` | The roles a staff member holds (always includes `requester`) |
 | `form_options()` | Active Accounts (with Department) and Vendors for the request form |
 | `submit_request(email, name, request jsonb)` | Validates the form, assigns the next fiscal-year Request Number (`PR-FY27-0001`; the fiscal year starts July 1, school time), builds the Approval Chain from the role assignments, and returns `{ requestId, requestNumber, status, notify }` |
-| `record_decision(email, request_id, 'approve', note)` | Approves as the current approver only, moving to the next step (Department Approver → Principal) or to Approved; returns `{ …, status, notify }`, where `notify` is the next approver |
+| `record_decision(email, request_id, 'approve' \| 'return' \| 'decline', note)` | As the current approver only: Approve moves to the next step (Department Approver → Principal) or to Approved; Return (note required) sends it back to the Requester; Decline (reason required) ends it. Returns `{ …, status, notify }`, where `notify` is the next approver, or the Requester for a Return or Decline |
+| `resubmit_request(email, request_id, request jsonb)` | As the Requester only, for a Returned request: saves the edited form (checked like a new one) and resumes the Approval Chain at the approver who Returned it, keeping earlier approvals; if the Accounts now belong to another Department, rebuilds the chain for that Department and starts again. Returns `{ …, status, chainRestarted, notify }` |
 | `list_requests(email, 'mine' \| 'awaiting_me' \| 'department')` | The user's own requests, those waiting on them, or every request (past and present) for the Departments they are Department Approver for |
-| `get_request(email, request_id)` | One request with Line Items, Vendor, Approval Chain and history, or `NULL` if the user may not see it |
+| `get_request(email, request_id)` | One request with Line Items, Vendor, Approval Chain and history (with Return notes and Decline reasons), `canApprove` and `canResubmit`, or `NULL` if the user may not see it |
 
 Status changes happen only inside these functions, through `set_request_status()`, which also
 writes the audit log in the same transaction. A trigger refuses any other `UPDATE` of a request's
