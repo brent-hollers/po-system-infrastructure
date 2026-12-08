@@ -15,7 +15,9 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d purchasing"]
+      # -h localhost: check over TCP. The image's first-boot init server listens
+      # only on a Unix socket, so a socket check can pass before the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d purchasing"]
       interval: 1s
       timeout: 3s
       retries: 30
