@@ -115,6 +115,7 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
   const route = useRoute();
   const api = useMemo(() => apiFor(idToken), [idToken]);
   const isApprover = me.roles.some((r) => r.role === 'principal' || r.role === 'department_approver');
+  const approvesFor = me.roles.filter((r) => r.role === 'department_approver').map((r) => r.departmentName ?? '');
 
   const tab = (to: Route, label: string) => (
     <a className={route.page === to.page ? 'tab active' : 'tab'} {...linkProps(to)}>
@@ -128,6 +129,7 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
         {tab({ page: 'my-requests' }, 'My requests')}
         {tab({ page: 'new-request' }, 'New request')}
         {isApprover && tab({ page: 'queue' }, 'Waiting on me')}
+        {approvesFor.length > 0 && tab({ page: 'department' }, approvesFor.length === 1 ? approvesFor[0] : 'My Departments')}
         <span className="who-small" title={sortRoles(me.roles).map(roleLabel).join(', ')}>
           {me.user.name}
         </span>
@@ -135,6 +137,9 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
       <main>
         {route.page === 'my-requests' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="mine" />}
         {route.page === 'queue' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="awaiting-me" />}
+        {route.page === 'department' && (
+          <RequestList api={api} onUnauthorized={onUnauthorized} scope="department" departments={approvesFor} />
+        )}
         {route.page === 'new-request' && <NewRequest api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'request' && <RequestDetail api={api} onUnauthorized={onUnauthorized} id={route.id} />}
         {route.page === 'not-found' && (

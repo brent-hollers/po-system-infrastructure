@@ -146,6 +146,11 @@ input, select { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; bor
 .timeline li.done::before { background: var(--good); }
 .timeline li.current::before { background: var(--gold); }
 .timeline li.upcoming { color: var(--muted); }
+.chain { margin: 0; padding-left: 20px; }
+.chain li { padding: 1px 0; }
+.chain li.done::marker { color: var(--good); }
+.chain li.current { font-weight: 600; }
+.chain li.upcoming { color: var(--muted); }
 .note { background: #f9fafb; border-radius: 6px; padding: 6px 10px; margin-top: 4px; font-size: 14px; }
 
 @media (max-width: 600px) {

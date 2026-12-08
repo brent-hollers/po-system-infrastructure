@@ -13,6 +13,9 @@ export interface Me {
   roles: RoleAssignment[];
 }
 
+/** Which list: the user's own, their approval queue, or their Department's (Department Approvers). */
+export type ListScope = 'mine' | 'awaiting-me' | 'department';
+
 export type RequestType = 'po_request' | 'direct_purchase' | 'reimbursement';
 
 export type RequestStatus =
@@ -177,7 +180,7 @@ export const getMe = (idToken: string) => call<Me>('me', idToken);
 export function apiFor(idToken: string) {
   return {
     formOptions: () => call<FormOptions>('form-options', idToken),
-    listRequests: (scope: 'mine' | 'awaiting-me') =>
+    listRequests: (scope: ListScope) =>
       call<{ requests: RequestSummary[] }>(`requests?scope=${scope}`, idToken).then((r) => r.requests),
     getRequest: (id: number) => call<PurchaseRequest>(`request?id=${encodeURIComponent(id)}`, idToken),
     submitRequest: (request: NewRequest) => call<Submitted>('submit-request', idToken, request),
