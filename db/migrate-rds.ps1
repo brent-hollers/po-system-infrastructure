@@ -65,8 +65,12 @@ try {
     $env:DATABASE_URL = "postgres://${user}:${pass}@host.docker.internal:${LocalPort}/$($secret.dbname)?sslmode=require"
 
     if ($Action -eq 'sql') {
-        docker run --rm -e DATABASE_URL -v "${File}:/work/script.sql:ro" postgres:17-bookworm `
-            sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /work/script.sql'
+        # Mount the file's folder, not the file: Docker Desktop on Windows can show a
+        # single-file mount as an empty directory (e.g. after git replaced the file).
+        $dir = Split-Path $File -Parent
+        $name = Split-Path $File -Leaf
+        docker run --rm -e DATABASE_URL -e SCRIPT="/work/$name" -v "${dir}:/work:ro" postgres:17-bookworm `
+            sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$SCRIPT"'
         if ($LASTEXITCODE -ne 0) { throw "psql failed on $File" }
     }
     else {
