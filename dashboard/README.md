@@ -17,7 +17,8 @@ resolves the user's roles from Postgres with `roles_for(email)`.
 |------|-----|------|
 | `/dashboard/` | everyone | **My requests**: the signed-in user's Purchase Requests and their status |
 | `/dashboard/requests/new` | everyone | The request form. Request Type choice (Direct Purchase only, for now), one Account, a Vendor from the list, Line Items, shipping and tax |
-| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total, the Approval Chain (who has approved, when, and who's next) and a status timeline; **Approve** when it's waiting on you. Approval emails link here |
+| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total, the Approval Chain (who has approved, Returned or Declined, when, and who's next) and a status timeline with Return notes and Decline reasons; **Approve**, **Return** (note required) and **Decline** (reason required) when it's waiting on you; **Edit and resubmit** for the Requester when it's Returned. Every email links here |
+| `/dashboard/requests/<id>/edit` | the Requester, while Returned | The request form, filled in from the request, with the approver's note above it; **Resubmit request** |
 | `/dashboard/queue` | Principal, Department Approvers | **Waiting on me**: requests whose current Approval Chain step is you |
 | `/dashboard/department` | Department Approvers | Every request for the Department you approve for, past and present (the tab is named for the Department, e.g. **Fine Arts**) |
 
@@ -119,3 +120,62 @@ The fixture prints each smoke Account's Department Approver and Principal; check
 Before cutover (#18), deactivate the smoke Accounts
 (`UPDATE account SET active = false WHERE code LIKE 'SMOKE-%'`), delete the smoke requests and
 reset `request_number_counter`.
+
+## Manual smoke checklist: Decline and Return (#6)
+
+After applying the migration (`./db/migrate-rds.ps1 -Action up`), make sure the #5 smoke fixtures
+are loaded (safe to run again): Accounts `SMOKE-FA-100` (Fine Arts → rmiller@) and
+`SMOKE-ATH-100` (Athletics → bschmitz@), and **Smoke Test Vendor**.
+
+```powershell
+./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-department-approvers.sql
+```
+
+Re-import **Purchasing - Notify** and import the new **Dashboard API - Resubmit Request**, then
+switch both to Active (see [workflows/README.md](../workflows/README.md)).
+
+**Return, then resubmit, then approve**
+
+- [ ] As a staff member with no roles (the Requester), submit a Direct Purchase on `SMOKE-FA-100`
+      for $100
+- [ ] As rmiller@, open it and **Approve**: status **Awaiting Principal**
+- [ ] As clf@, open it: **Approve**, **Return** and **Decline** are offered. Click **Return**; the
+      **Return for changes** button stays disabled until a note is typed. Type "Please get a
+      cheaper quote" and click **Return for changes**: status **Returned**; the page shows
+      *Returned for changes by …* with the note; the request leaves clf@'s **Waiting on me**
+- [ ] The Requester receives one email, *Changes needed: PR-…*, quoting the note, with an
+      **Edit and resubmit on the dashboard** button linking to `/dashboard/requests/<id>`; the
+      email has no approve, decline or reply-to-act option
+- [ ] As the Requester, the page shows the note and an **Edit and resubmit** button. As clf@ or
+      rmiller@ it shows no such button
+- [ ] Click **Edit and resubmit**: the form is filled in with the request; the note is shown above
+      it. Change the unit price to $80 and **Resubmit request**: back on the request page, status
+      **Awaiting Principal**, same Request Number, total $80; the timeline shows *Returned for
+      changes* (with the note) then *Resubmitted*; the Approval Chain still shows rmiller@ *Approved*
+- [ ] clf@ receives one email, *Resubmitted for approval: PR-…*; rmiller@ receives nothing
+- [ ] As clf@, **Approve**: status **Approved**
+
+**Return, then resubmit to another Department (the chain restarts)**
+
+- [ ] Submit another on `SMOKE-FA-100`; as rmiller@, **Return** it with a note
+- [ ] As the Requester, **Edit and resubmit**, change the Account to `SMOKE-ATH-100` and resubmit:
+      status **Awaiting Department Approver**, Department **Athletics**; the Approval Chain is
+      bschmitz@ (*Waiting*) then clf@; the timeline's *Resubmitted* entry says the Department
+      changed and the chain starts again
+- [ ] bschmitz@ receives an *Approval needed* email; rmiller@ receives nothing, and opening the
+      link as rmiller@ now shows **Request not found**
+
+**Decline**
+
+- [ ] Submit another on `SMOKE-FA-100`. As clf@, opening it shows no decision buttons (it is
+      rmiller@'s step)
+- [ ] As rmiller@, click **Decline**: the **Decline** submit button stays disabled until a reason is
+      typed. Type "Not in this year's budget" and submit: status **Declined**; the page shows
+      *Declined by …* with the reason; the Approval Chain shows rmiller@ *Declined* and the timeline
+      *Declined* with the reason
+- [ ] The Requester receives one email, *Declined: PR-…*, quoting the reason and linking to the
+      request; clf@ receives nothing
+- [ ] No one is offered **Approve**, **Return**, **Decline** or **Edit and resubmit** on it any more
+- [ ] Reply to any of these emails with "decline": nothing happens to any request
+
+Before cutover (#18), delete the smoke requests and reset `request_number_counter` (as for #5).

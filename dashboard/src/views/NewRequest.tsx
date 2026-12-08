@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
-import { UnauthorizedError, type Api, type FormOptions, type RequestType, type Vendor } from '../api';
-import { money } from '../format';
-import { linkProps, navigate } from '../router';
+import {
+  NotFoundError,
+  UnauthorizedError,
+  type Api,
+  type FormOptions,
+  type NewRequest as NewRequestForm,
+  type PurchaseRequest,
+  type RequestType,
+  type Vendor,
+} from '../api';
+import { dateTime, money } from '../format';
+import { linkProps, navigate, type Route } from '../router';
 import { useLoad } from '../useLoad';
 
 interface Props {
@@ -52,6 +61,7 @@ const blankLine = (): LineDraft => ({
 });
 
 const num = (s: string) => (s.trim() === '' ? 0 : Number(s));
+const text = (n: number | string | null | undefined) => (n === null || n === undefined ? '' : String(Number(n)));
 
 export function NewRequest({ api, onUnauthorized }: Props) {
   const [options] = useLoad(() => api.formOptions(), onUnauthorized, [api]);
@@ -61,20 +71,122 @@ export function NewRequest({ api, onUnauthorized }: Props) {
       <h1>New Purchase Request</h1>
       {options.kind === 'loading' && <p className="muted">Loading the form…</p>}
       {options.kind === 'error' && <p className="error">{options.error.message}</p>}
-      {options.kind === 'ready' && <RequestForm api={api} onUnauthorized={onUnauthorized} options={options.data} />}
+      {options.kind === 'ready' && (
+        <RequestForm
+          onUnauthorized={onUnauthorized}
+          options={options.data}
+          submitLabel="Submit request"
+          busyLabel="Submitting…"
+          cancelTo={{ page: 'my-requests' }}
+          onSubmit={(request) => api.submitRequest(request).then((r) => r.requestId)}
+        />
+      )}
     </section>
   );
 }
 
-function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOptions }) {
-  const [requestType, setRequestType] = useState<RequestType>('direct_purchase');
-  const [accountId, setAccountId] = useState('');
-  const [vendorId, setVendorId] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [dateNeeded, setDateNeeded] = useState('');
-  const [lines, setLines] = useState<LineDraft[]>([blankLine()]);
-  const [shipping, setShipping] = useState('');
-  const [tax, setTax] = useState('');
+/**
+ * The Requester edits a Returned request in the same form and resubmits it. The
+ * database decides where the Approval Chain picks up: at the approver who
+ * Returned it, or from the start if the Accounts now belong to another Department.
+ */
+export function EditRequest({ api, onUnauthorized, id }: Props & { id: number }) {
+  const [state] = useLoad(
+    () => Promise.all([api.getRequest(id), api.formOptions()]),
+    onUnauthorized,
+    [api, id],
+  );
+
+  if (state.kind === 'loading') return <p className="muted">Loading…</p>;
+  if (state.kind === 'error')
+    return (
+      <section className="card">
+        <h1>{state.error instanceof NotFoundError ? 'Request not found' : 'Something went wrong'}</h1>
+        <p className="muted">
+          {state.error instanceof NotFoundError ? "It doesn't exist, or you don't have access to it." : state.error.message}
+        </p>
+        <a {...linkProps({ page: 'my-requests' })}>Back to my requests</a>
+      </section>
+    );
+
+  const [r, options] = state.data;
+  if (!r.canResubmit)
+    return (
+      <section className="card">
+        <h1>{r.requestNumber} can't be edited</h1>
+        <p className="muted">Only the Requester can edit a request, and only after an approver Returns it.</p>
+        <a {...linkProps({ page: 'request', id })}>Back to the request</a>
+      </section>
+    );
+
+  const returned = [...r.history].reverse().find((h) => h.action === 'returned');
+  return (
+    <section className="card">
+      <h1>Edit {r.requestNumber}</h1>
+      {returned && (
+        <div className="banner waiting">
+          <strong>
+            Returned by {returned.actorName || returned.actorEmail} · {dateTime(returned.at)}
+          </strong>
+          {returned.note && <div className="note">{returned.note}</div>}
+        </div>
+      )}
+      <p className="muted small">
+        When you resubmit, it goes back to the approver who Returned it. If you change the Account to one in another
+        Department, the Approval Chain starts again with that Department's approvers.
+      </p>
+      <RequestForm
+        onUnauthorized={onUnauthorized}
+        options={options}
+        initial={r}
+        submitLabel="Resubmit request"
+        busyLabel="Resubmitting…"
+        cancelTo={{ page: 'request', id }}
+        onSubmit={(request) => api.resubmitRequest(id, request).then((res) => res.requestId)}
+      />
+    </section>
+  );
+}
+
+interface FormProps {
+  onUnauthorized: () => void;
+  options: FormOptions;
+  /** A Returned request to start from; a blank form otherwise. */
+  initial?: PurchaseRequest;
+  submitLabel: string;
+  busyLabel: string;
+  cancelTo: Route;
+  /** Sends the form; resolves to the request's id. */
+  onSubmit: (request: NewRequestForm) => Promise<number>;
+}
+
+function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel, cancelTo, onSubmit }: FormProps) {
+  const [requestType, setRequestType] = useState<RequestType>(initial?.requestType ?? 'direct_purchase');
+  // One Account for the whole request for now; per-line Accounts come with #7.
+  const [accountId, setAccountId] = useState(() => {
+    const id = initial?.lineItems[0]?.accountId;
+    return id !== undefined && options.accounts.some((a) => a.accountId === id) ? String(id) : '';
+  });
+  const [vendorId, setVendorId] = useState(() => {
+    const id = initial?.vendor.vendorId;
+    return id !== undefined && options.vendors.some((v) => v.vendorId === id) ? String(id) : '';
+  });
+  const [purpose, setPurpose] = useState(initial?.purpose ?? '');
+  const [dateNeeded, setDateNeeded] = useState(initial?.dateNeeded ?? '');
+  const [lines, setLines] = useState<LineDraft[]>(() =>
+    initial && initial.lineItems.length > 0
+      ? initial.lineItems.map((li) => ({
+          key: nextKey++,
+          quantity: text(li.quantity),
+          itemNumber: li.itemNumber ?? '',
+          description: li.description,
+          unitPrice: text(li.unitPrice),
+          link: li.link ?? '',
+        }))
+      : [blankLine()],
+  );
+  const [shipping, setShipping] = useState(initial && Number(initial.shipping) ? text(initial.shipping) : '');
+  const [tax, setTax] = useState(initial && Number(initial.tax) ? text(initial.tax) : '');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
@@ -97,14 +209,13 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
     setSubmitting(true);
     try {
       // The database checks every rule again; these fields only shape the request.
-      const submitted = await api.submitRequest({
+      const requestId = await onSubmit({
         requestType,
         purpose,
         dateNeeded,
         vendorId: Number(vendorId),
         shipping: num(shipping),
         tax: num(tax),
-        // One Account for the whole request for now; per-line Accounts come with #7.
         lineItems: lines.map((l) => ({
           accountId: Number(accountId),
           quantity: num(l.quantity),
@@ -114,7 +225,7 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
           link: l.link,
         })),
       });
-      navigate({ page: 'request', id: submitted.requestId });
+      navigate({ page: 'request', id: requestId });
     } catch (err) {
       if (err instanceof UnauthorizedError) return onUnauthorized();
       setError((err as Error).message);
@@ -250,11 +361,11 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
 
       {error && <p className="error">{error}</p>}
       <div className="actions">
-        <a className="text" {...linkProps({ page: 'my-requests' })}>
+        <a className="text" {...linkProps(cancelTo)}>
           Cancel
         </a>
         <button type="submit" disabled={submitting}>
-          {submitting ? 'Submitting…' : 'Submit request'}
+          {submitting ? busyLabel : submitLabel}
         </button>
       </div>
     </form>

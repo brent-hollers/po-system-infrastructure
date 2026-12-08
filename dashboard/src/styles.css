@@ -129,6 +129,18 @@ input, select { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; bor
 
 .approve { background: var(--wait-bg); border-radius: 8px; padding: 12px 16px; margin: 16px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .approve p { margin: 0; }
+.approve { flex-direction: column; align-items: stretch; }
+.approve-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.decisions { display: flex; gap: 8px; flex-wrap: wrap; }
+.decision-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(146, 64, 14, 0.2); }
+textarea { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; resize: vertical; min-width: 0; }
+button.danger { background: var(--error); }
+button.danger-outline { background: #fff; color: var(--error); border: 1px solid var(--error); }
+.banner { border-radius: 8px; padding: 12px 16px; margin: 16px 0 0; }
+.banner.waiting { background: var(--wait-bg); }
+.banner.bad { background: var(--bad-bg); }
+.banner p { margin: 10px 0 0; }
+.banner .note { background: rgba(255, 255, 255, 0.7); margin-top: 8px; white-space: pre-wrap; }
 .facts { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; margin: 20px 0 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
@@ -145,13 +157,16 @@ input, select { font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; bor
 .timeline li::before { content: ''; position: absolute; left: -27px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--line); border: 2px solid #fff; }
 .timeline li.done::before { background: var(--good); }
 .timeline li.current::before { background: var(--gold); }
+.timeline li.returned::before { background: var(--wait); }
+.timeline li.declined::before { background: var(--error); }
 .timeline li.upcoming { color: var(--muted); }
 .chain { margin: 0; padding-left: 20px; }
 .chain li { padding: 1px 0; }
 .chain li.done::marker { color: var(--good); }
 .chain li.current { font-weight: 600; }
 .chain li.upcoming { color: var(--muted); }
-.note { background: #f9fafb; border-radius: 6px; padding: 6px 10px; margin-top: 4px; font-size: 14px; }
+.chain li.declined::marker { color: var(--error); }
+.note { background: #f9fafb; border-radius: 6px; padding: 6px 10px; margin-top: 4px; font-size: 14px; white-space: pre-wrap; }
 
 @media (max-width: 600px) {
   .grid .wide, .line .wide { grid-column: auto; }
