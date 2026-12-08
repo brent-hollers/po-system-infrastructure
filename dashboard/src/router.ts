@@ -10,6 +10,8 @@ export type Route =
   | { page: 'queue' }
   | { page: 'department' }
   | { page: 'all-requests' }
+  | { page: 'to-order' }
+  | { page: 'awaiting-receipt' }
   | { page: 'reference-data' }
   | { page: 'roles' }
   | { page: 'request'; id: number }
@@ -29,6 +31,8 @@ export function parse(pathname: string): Route {
   if (parts[0] === 'queue' && parts.length === 1) return { page: 'queue' };
   if (parts[0] === 'department' && parts.length === 1) return { page: 'department' };
   if (parts[0] === 'all' && parts.length === 1) return { page: 'all-requests' };
+  if (parts[0] === 'to-order' && parts.length === 1) return { page: 'to-order' };
+  if (parts[0] === 'awaiting-receipt' && parts.length === 1) return { page: 'awaiting-receipt' };
   if (parts[0] === 'manage' && parts.length === 1) return { page: 'reference-data' };
   if (parts[0] === 'roles' && parts.length === 1) return { page: 'roles' };
   return { page: 'not-found' };
@@ -46,6 +50,10 @@ export function href(route: Route): string {
       return `${BASE}/department`;
     case 'all-requests':
       return `${BASE}/all`;
+    case 'to-order':
+      return `${BASE}/to-order`;
+    case 'awaiting-receipt':
+      return `${BASE}/awaiting-receipt`;
     case 'reference-data':
       return `${BASE}/manage`;
     case 'roles':

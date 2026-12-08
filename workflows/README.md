@@ -25,13 +25,14 @@ n8n import:workflow --input=workflows/po-approval-workflow.json
 | `Dashboard API - Submit Request.json` | `POST dashboard-api/submit-request`: the `submit-request` workflow; submits a Purchase Request, then emails the first approver |
 | `Dashboard API - Record Decision.json` | `POST dashboard-api/record-decision` with `{ requestId, decision: 'approve' \| 'return' \| 'decline', note }`: the `record-decision` workflow. Approve emails the next approver if any; Return (note required) and Decline (reason required) email the Requester |
 | `Dashboard API - Resubmit Request.json` | `POST dashboard-api/resubmit-request` with the request form plus `requestId`: the Requester resubmits a Returned request, then the approver it resumes at (or the first approver of a restarted chain) is emailed |
-| `Dashboard API - Requests.json` | `GET dashboard-api/requests?scope=mine\|awaiting-me\|department\|all`: "My requests", the approver's queue, a Department Approver's Department list, or every request (Principal, Accounts Payable, Admin) |
+| `Dashboard API - Requests.json` | `GET dashboard-api/requests?scope=mine\|awaiting-me\|department\|all\|to-order\|awaiting-receipt`: "My requests", the approver's queue, a Department Approver's Department list, every request (Principal, Accounts Payable, Admin), or Accounts Payable's "to order" and "Ordered, not yet Received" views |
+| `Dashboard API - Update Status.json` | `POST dashboard-api/update-status` with `{ requestId, status: 'ordered' \| 'received' \| 'closed', note? }`: marks a request Ordered or Closed (Accounts Payable) or Received (the Requester or Accounts Payable); Ordered emails the Requester |
 | `Dashboard API - Request.json` | `GET dashboard-api/request?id=N`: one request with Line Items, Vendor, Approval Chain and history; 404 if the user may not see it |
 | `Dashboard API - Reference Data.json` | `GET dashboard-api/reference-data`: every Account, Department and Vendor, inactive included (Accounts Payable) |
 | `Dashboard API - Save Reference Data.json` | `POST dashboard-api/save-reference-data` `{ kind, record }`: add or edit an Account, Department or Vendor (Accounts Payable) |
 | `Dashboard API - Role Assignments.json` | `GET dashboard-api/role-assignments`: who holds each role (Admin) |
 | `Dashboard API - Change Role Assignment.json` | `POST dashboard-api/change-role-assignment` `{ action: 'assign' \| 'unassign', … }`: assign or remove a role holder; returns the new assignments (Admin) |
-| `Purchasing - Notify.json` | The `notify` sub-workflow: renders a templated email (`approval_needed`, `resubmitted`, `returned`, `declined`) that links to the dashboard and sends it with Gmail |
+| `Purchasing - Notify.json` | The `notify` sub-workflow: renders a templated email (`approval_needed`, `resubmitted`, `returned`, `declined`, `approved`, `ordered`) that links to the dashboard and sends it with Gmail |
 
 ## Dashboard webhooks
 
@@ -57,7 +58,7 @@ node; change them there if the OAuth client changes.
 
 Webhooks never decide anything themselves (ADR-0001). Each one calls a single database
 function as the signed-in user's email — `submit_request`, `resubmit_request`, `record_decision`,
-`list_requests`, `get_request`, `form_options`, `reference_data`, `save_reference_data`,
+`transition_status`, `list_requests`, `get_request`, `form_options`, `reference_data`, `save_reference_data`,
 `role_assignments`, `change_role_assignment` — and passes the result on. Who may see or approve a request, the
 Request Number, the Approval Chain, and every status change are decided inside Postgres; no
 workflow runs an `UPDATE` (a trigger refuses direct status updates anyway). The functions return
@@ -65,9 +66,10 @@ who to email (`notify: [{ email, name, reason }]`) and the workflow only sends i
 
 When the database refuses a call, its message is written for staff, so the webhook returns it as
 `{ "error": "…" }`: **403** for "only the current approver" or "only the Requester", **404** for a
-request the user can't see, **409** for a request in the wrong state (not waiting for approval, or
-not Returned), **422** for anything else (form checks, a missing reason or note).
-Reference data and role changes refused for the wrong role are **403** too.
+request the user can't see, **409** for a request in the wrong state (not waiting for approval,
+not Returned, or a status move that isn't allowed from where it is, such as Approved → Received),
+**422** for anything else (form checks, a missing reason or note).
+Reference data and role changes, and status moves, refused for the wrong role are **403** too.
 
 Emails go through **Purchasing - Notify**: it takes `template`, `to`, `toName` and the `request`
 (as returned by `get_request`), and every email links to
@@ -79,6 +81,8 @@ Emails go through **Purchasing - Notify**: it takes `template`, `to`, `toName` a
 | `resubmitted` | the approver who Returned it | The Requester resubmitted a Returned request |
 | `returned` | the Requester | Returned; quotes the approver's note and links to the request, where the Requester edits and resubmits |
 | `declined` | the Requester | Declined; quotes the reason |
+| `approved` | the Requester | Fully approved (the last step of the Approval Chain approved it) |
+| `ordered` | the Requester | Marked Ordered by Accounts Payable; quotes any note, and asks them to mark it Received when it arrives |
 
 The reason or note is read from the request's timeline (`history`), where the database writes it
 with the Decline or Return.
