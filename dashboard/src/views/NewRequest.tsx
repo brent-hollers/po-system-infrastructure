@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { UnauthorizedError, type Api, type FormOptions, type RequestType, type Vendor } from '../api';
+import { UnauthorizedError, type Account, type Api, type FormOptions, type RequestType, type Vendor } from '../api';
 import { money } from '../format';
 import { linkProps, navigate } from '../router';
 import { useLoad } from '../useLoad';
@@ -34,6 +34,7 @@ const TYPES: { value: RequestType; label: string; help: string; available: boole
 
 interface LineDraft {
   key: number;
+  accountId: string;
   quantity: string;
   itemNumber: string;
   description: string;
@@ -42,8 +43,10 @@ interface LineDraft {
 }
 
 let nextKey = 1;
-const blankLine = (): LineDraft => ({
+// A new Line Item starts on the previous one's Account: most requests charge one.
+const blankLine = (accountId = ''): LineDraft => ({
   key: nextKey++,
+  accountId,
   quantity: '1',
   itemNumber: '',
   description: '',
@@ -68,7 +71,6 @@ export function NewRequest({ api, onUnauthorized }: Props) {
 
 function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOptions }) {
   const [requestType, setRequestType] = useState<RequestType>('direct_purchase');
-  const [accountId, setAccountId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [purpose, setPurpose] = useState('');
   const [dateNeeded, setDateNeeded] = useState('');
@@ -88,6 +90,19 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
     return [...groups.entries()];
   }, [options.accounts]);
 
+  // A Split Request may charge several Accounts, but only of one Department. The
+  // database enforces this; the form says so before the Requester submits.
+  const chosen = useMemo(() => {
+    const accounts = lines
+      .map((l) => options.accounts.find((a) => String(a.accountId) === l.accountId))
+      .filter((a): a is Account => a !== undefined);
+    return {
+      departments: [...new Set(accounts.map((a) => a.department))].sort(),
+      accountCount: new Set(accounts.map((a) => a.accountId)).size,
+    };
+  }, [lines, options.accounts]);
+  const spansDepartments = chosen.departments.length > 1;
+
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -104,9 +119,8 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
         vendorId: Number(vendorId),
         shipping: num(shipping),
         tax: num(tax),
-        // One Account for the whole request for now; per-line Accounts come with #7.
         lineItems: lines.map((l) => ({
-          accountId: Number(accountId),
+          accountId: Number(l.accountId),
           quantity: num(l.quantity),
           itemNumber: l.itemNumber,
           description: l.description,
@@ -148,22 +162,6 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
       </fieldset>
 
       <div className="grid">
-        <label>
-          <span>Account <span className="req">*</span></span>
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
-            <option value="">— choose an Account —</option>
-            {accountsByDepartment.map(([department, accounts]) => (
-              <optgroup key={department} label={department}>
-                {accounts.map((a) => (
-                  <option key={a.accountId} value={a.accountId}>
-                    {a.code}
-                    {a.name ? ` — ${a.name}` : ''}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
         <label>
           <span>Vendor <span className="req">*</span></span>
           <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
@@ -215,6 +213,22 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
                 onChange={(e) => updateLine(l.key, { unitPrice: e.target.value })} />
             </label>
             <label className="wide">
+              <span>Account <span className="req">*</span></span>
+              <select value={l.accountId} required onChange={(e) => updateLine(l.key, { accountId: e.target.value })}>
+                <option value="">— choose an Account —</option>
+                {accountsByDepartment.map(([department, accounts]) => (
+                  <optgroup key={department} label={department}>
+                    {accounts.map((a) => (
+                      <option key={a.accountId} value={a.accountId}>
+                        {a.code}
+                        {a.name ? ` — ${a.name}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="wide">
               Link
               <input type="url" value={l.link} placeholder="https://" onChange={(e) => updateLine(l.key, { link: e.target.value })} />
             </label>
@@ -228,9 +242,23 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
             </div>
           </div>
         ))}
-        <button type="button" className="secondary" onClick={() => setLines((ls) => [...ls, blankLine()])}>
+        <button type="button" className="secondary"
+          onClick={() => setLines((ls) => [...ls, blankLine(ls[ls.length - 1]?.accountId)])}>
           Add Line Item
         </button>
+        {spansDepartments ? (
+          <p className="error small" role="alert">
+            These Accounts belong to different Departments ({chosen.departments.join(', ')}). A request can
+            only charge one Department's Accounts: submit one request per Department.
+          </p>
+        ) : (
+          chosen.departments.length === 1 && (
+            <p className="muted small">
+              Department: {chosen.departments[0]}
+              {chosen.accountCount > 1 && ` · split across ${chosen.accountCount} Accounts`}
+            </p>
+          )
+        )}
       </fieldset>
 
       <div className="grid totals">
@@ -253,7 +281,7 @@ function RequestForm({ api, onUnauthorized, options }: Props & { options: FormOp
         <a className="text" {...linkProps({ page: 'my-requests' })}>
           Cancel
         </a>
-        <button type="submit" disabled={submitting}>
+        <button type="submit" disabled={submitting || spansDepartments}>
           {submitting ? 'Submitting…' : 'Submit request'}
         </button>
       </div>
