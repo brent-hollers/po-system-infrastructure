@@ -3,6 +3,7 @@ import {
   NotFoundError,
   UnauthorizedError,
   type Api,
+  type Account,
   type FormOptions,
   type NewRequest as NewRequestForm,
   type PurchaseRequest,
@@ -43,6 +44,7 @@ const TYPES: { value: RequestType; label: string; help: string; available: boole
 
 interface LineDraft {
   key: number;
+  accountId: string;
   quantity: string;
   itemNumber: string;
   description: string;
@@ -51,8 +53,10 @@ interface LineDraft {
 }
 
 let nextKey = 1;
-const blankLine = (): LineDraft => ({
+// A new Line Item starts on the previous one's Account: most requests charge one.
+const blankLine = (accountId = ''): LineDraft => ({
   key: nextKey++,
+  accountId,
   quantity: '1',
   itemNumber: '',
   description: '',
@@ -132,7 +136,7 @@ export function EditRequest({ api, onUnauthorized, id }: Props & { id: number })
         </div>
       )}
       <p className="muted small">
-        When you resubmit, it goes back to the approver who Returned it. If you change the Account to one in another
+        When you resubmit, it goes back to the approver who Returned it. If you change the Accounts to ones in another
         Department, the Approval Chain starts again with that Department's approvers.
       </p>
       <RequestForm
@@ -162,11 +166,6 @@ interface FormProps {
 
 function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel, cancelTo, onSubmit }: FormProps) {
   const [requestType, setRequestType] = useState<RequestType>(initial?.requestType ?? 'direct_purchase');
-  // One Account for the whole request for now; per-line Accounts come with #7.
-  const [accountId, setAccountId] = useState(() => {
-    const id = initial?.lineItems[0]?.accountId;
-    return id !== undefined && options.accounts.some((a) => a.accountId === id) ? String(id) : '';
-  });
   const [vendorId, setVendorId] = useState(() => {
     const id = initial?.vendor.vendorId;
     return id !== undefined && options.vendors.some((v) => v.vendorId === id) ? String(id) : '';
@@ -177,6 +176,9 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
     initial && initial.lineItems.length > 0
       ? initial.lineItems.map((li) => ({
           key: nextKey++,
+          // Each Line Item keeps its own Account (a Split Request), unless that
+          // Account has since been closed: then the Requester picks another.
+          accountId: options.accounts.some((a) => a.accountId === li.accountId) ? String(li.accountId) : '',
           quantity: text(li.quantity),
           itemNumber: li.itemNumber ?? '',
           description: li.description,
@@ -200,6 +202,19 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
     return [...groups.entries()];
   }, [options.accounts]);
 
+  // A Split Request may charge several Accounts, but only of one Department. The
+  // database enforces this; the form says so before the Requester submits.
+  const chosen = useMemo(() => {
+    const accounts = lines
+      .map((l) => options.accounts.find((a) => String(a.accountId) === l.accountId))
+      .filter((a): a is Account => a !== undefined);
+    return {
+      departments: [...new Set(accounts.map((a) => a.department))].sort(),
+      accountCount: new Set(accounts.map((a) => a.accountId)).size,
+    };
+  }, [lines, options.accounts]);
+  const spansDepartments = chosen.departments.length > 1;
+
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -217,7 +232,7 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
         shipping: num(shipping),
         tax: num(tax),
         lineItems: lines.map((l) => ({
-          accountId: Number(accountId),
+          accountId: Number(l.accountId),
           quantity: num(l.quantity),
           itemNumber: l.itemNumber,
           description: l.description,
@@ -259,22 +274,6 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
       </fieldset>
 
       <div className="grid">
-        <label>
-          <span>Account <span className="req">*</span></span>
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
-            <option value="">— choose an Account —</option>
-            {accountsByDepartment.map(([department, accounts]) => (
-              <optgroup key={department} label={department}>
-                {accounts.map((a) => (
-                  <option key={a.accountId} value={a.accountId}>
-                    {a.code}
-                    {a.name ? ` — ${a.name}` : ''}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
         <label>
           <span>Vendor <span className="req">*</span></span>
           <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
@@ -326,6 +325,22 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
                 onChange={(e) => updateLine(l.key, { unitPrice: e.target.value })} />
             </label>
             <label className="wide">
+              <span>Account <span className="req">*</span></span>
+              <select value={l.accountId} required onChange={(e) => updateLine(l.key, { accountId: e.target.value })}>
+                <option value="">— choose an Account —</option>
+                {accountsByDepartment.map(([department, accounts]) => (
+                  <optgroup key={department} label={department}>
+                    {accounts.map((a) => (
+                      <option key={a.accountId} value={a.accountId}>
+                        {a.code}
+                        {a.name ? ` — ${a.name}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="wide">
               Link
               <input type="url" value={l.link} placeholder="https://" onChange={(e) => updateLine(l.key, { link: e.target.value })} />
             </label>
@@ -339,9 +354,23 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
             </div>
           </div>
         ))}
-        <button type="button" className="secondary" onClick={() => setLines((ls) => [...ls, blankLine()])}>
+        <button type="button" className="secondary"
+          onClick={() => setLines((ls) => [...ls, blankLine(ls[ls.length - 1]?.accountId)])}>
           Add Line Item
         </button>
+        {spansDepartments ? (
+          <p className="error small" role="alert">
+            These Accounts belong to different Departments ({chosen.departments.join(', ')}). A request can
+            only charge one Department's Accounts: submit one request per Department.
+          </p>
+        ) : (
+          chosen.departments.length === 1 && (
+            <p className="muted small">
+              Department: {chosen.departments[0]}
+              {chosen.accountCount > 1 && ` · split across ${chosen.accountCount} Accounts`}
+            </p>
+          )
+        )}
       </fieldset>
 
       <div className="grid totals">
@@ -364,7 +393,7 @@ function RequestForm({ onUnauthorized, options, initial, submitLabel, busyLabel,
         <a className="text" {...linkProps(cancelTo)}>
           Cancel
         </a>
-        <button type="submit" disabled={submitting}>
+        <button type="submit" disabled={submitting || spansDepartments}>
           {submitting ? busyLabel : submitLabel}
         </button>
       </div>

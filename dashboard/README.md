@@ -16,9 +16,9 @@ resolves the user's roles from Postgres with `roles_for(email)`.
 | Path | Who | What |
 |------|-----|------|
 | `/dashboard/` | everyone | **My requests**: the signed-in user's Purchase Requests and their status |
-| `/dashboard/requests/new` | everyone | The request form. Request Type choice (Direct Purchase only, for now), one Account, a Vendor from the list, Line Items, shipping and tax |
-| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items, Account, Vendor, total, the Approval Chain (who has approved, Returned or Declined, when, and who's next) and a status timeline with Return notes and Decline reasons; **Approve**, **Return** (note required) and **Decline** (reason required) when it's waiting on you; **Edit and resubmit** for the Requester when it's Returned. Every email links here |
-| `/dashboard/requests/<id>/edit` | the Requester, while Returned | The request form, filled in from the request, with the approver's note above it; **Resubmit request** |
+| `/dashboard/requests/new` | everyone | The request form. Request Type choice (Direct Purchase only, for now), a Vendor from the list, Line Items each with its own Account (a Split Request; all Accounts must share one Department), shipping and tax |
+| `/dashboard/requests/<id>` | anyone allowed to see it | Line Items with each one's Account, Vendor, total, the Approval Chain (who has approved, Returned or Declined, when, and who's next) and a status timeline with Return notes and Decline reasons; **Approve**, **Return** (note required) and **Decline** (reason required) when it's waiting on you; **Edit and resubmit** for the Requester when it's Returned. Every email links here |
+| `/dashboard/requests/<id>/edit` | the Requester, while Returned | The request form, filled in from the request (each Line Item on its own Account), with the approver's note above it; **Resubmit request** |
 | `/dashboard/queue` | Principal, Department Approvers | **Waiting on me**: requests whose current Approval Chain step is you |
 | `/dashboard/department` | Department Approvers | Every request for the Department you approve for, past and present (the tab is named for the Department, e.g. **Fine Arts**) |
 
@@ -179,3 +179,32 @@ switch both to Active (see [workflows/README.md](../workflows/README.md)).
 - [ ] Reply to any of these emails with "decline": nothing happens to any request
 
 Before cutover (#18), delete the smoke requests and reset `request_number_counter` (as for #5).
+
+## Manual smoke checklist: Split Requests (#7)
+
+After loading the #5 smoke fixtures and this one (adds Account `SMOKE-FA-200` in Fine Arts beside
+`SMOKE-FA-100`):
+
+```powershell
+./db/migrate-rds.ps1 -Action sql -File db/fixtures/smoke-split-request.sql
+```
+
+No migration or workflow re-import is needed for #7: the database already took an Account per
+Line Item; only the dashboard form changed.
+
+- [ ] On **New request**, each Line Item has its own **Account** list; **Add Line Item** starts the
+      new line on the previous line's Account
+- [ ] Choose `SMOKE-FA-100` on one Line Item and `SMOKE-ATH-100` on another: the form says the
+      Accounts belong to different Departments (Athletics, Fine Arts) and to submit one request per
+      Department, and **Submit request** is disabled
+- [ ] Change the second line to `SMOKE-FA-200`: the form shows *Department: Fine Arts · split across
+      2 Accounts*; submit: status **Awaiting Department Approver**
+- [ ] The request page lists each Line Item with its own Account (`SMOKE-FA-100`, `SMOKE-FA-200`)
+      and the total of both
+- [ ] As rmiller@, the request is in **Waiting on me** and its page shows each Line Item's Account;
+      **Approve**
+- [ ] As clf@, the page shows each Line Item's Account; **Approve**: status **Approved**
+- [ ] As Accounts Payable (pdelpilar@), the approved request opens and shows each Line Item's Account
+- [ ] As rmiller@, **Return** a new two-Account Fine Arts request; as the Requester, **Edit and
+      resubmit** shows each Line Item on its own Account (`SMOKE-FA-100`, `SMOKE-FA-200`); resubmit
+      without changes: it goes back to rmiller@ with both Accounts kept
