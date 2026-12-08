@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { NotFoundError, UnauthorizedError, type Api, type Decision, type HistoryEntry, type PurchaseRequest } from '../api';
+import {
+  NotFoundError,
+  UnauthorizedError,
+  type Api,
+  type Decision,
+  type HistoryEntry,
+  type PurchaseRequest,
+  type StatusMove,
+} from '../api';
 import { APPROVER_ROLES, date, dateTime, money, REQUEST_TYPES, STATUSES, statusClass } from '../format';
 import { linkProps } from '../router';
 import { useLoad } from '../useLoad';
@@ -46,6 +54,9 @@ function Detail({ api, onUnauthorized, r, onChanged }: { r: PurchaseRequest; onC
 
         <Outcome r={r} />
         {r.canApprove && <DecisionBar api={api} onUnauthorized={onUnauthorized} r={r} onDecided={onChanged} />}
+        {r.statusMoves.length > 0 && (
+          <StatusMoves api={api} onUnauthorized={onUnauthorized} r={r} onMoved={onChanged} />
+        )}
 
         <dl className="facts">
           <dt>Purpose</dt>
@@ -257,6 +268,75 @@ function DecisionBar({ api, onUnauthorized, r, onDecided }: { r: PurchaseRequest
   );
 }
 
+const MOVES: Record<StatusMove, { button: string; busy: string; prompt: (r: PurchaseRequest) => string; noteHint: string }> = {
+  ordered: {
+    button: 'Mark Ordered',
+    busy: 'Marking Ordered…',
+    prompt: (r) =>
+      r.requestType === 'direct_purchase'
+        ? 'Approved and ready to buy on the school card. Mark it Ordered once it is bought; the Requester is emailed.'
+        : 'Approved and ready to order. Mark it Ordered once it is placed; the Requester is emailed.',
+    noteHint: 'Optional note for the Requester, e.g. expected delivery',
+  },
+  received: {
+    button: 'Mark Received',
+    busy: 'Marking Received…',
+    prompt: () => 'Ordered. Mark it Received once the goods have arrived.',
+    noteHint: 'Optional note, e.g. what arrived',
+  },
+  closed: {
+    button: 'Mark Closed',
+    busy: 'Marking Closed…',
+    prompt: () => 'Received. Mark it Closed once the money is fully settled (card statement reconciled).',
+    noteHint: 'Optional note, e.g. statement month',
+  },
+};
+
+/** Mark Ordered, Received or Closed: whichever moves the database says this user may make now. */
+function StatusMoves({ api, onUnauthorized, r, onMoved }: { r: PurchaseRequest; onMoved: () => void } & Omit<Props, 'id'>) {
+  const [busy, setBusy] = useState<StatusMove>();
+  const [error, setError] = useState<string>();
+  const [note, setNote] = useState('');
+
+  const move = async (to: StatusMove) => {
+    setBusy(to);
+    setError(undefined);
+    try {
+      await api.updateStatus(r.requestId, to, note);
+      onMoved();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) return onUnauthorized();
+      setError((err as Error).message);
+      setBusy(undefined);
+    }
+  };
+
+  const first = MOVES[r.statusMoves[0]];
+  return (
+    <div className="approve">
+      <div className="approve-row">
+        <p>{first.prompt(r)}</p>
+        <div className="decisions">
+          {r.statusMoves.map((to) => (
+            <button key={to} onClick={() => move(to)} disabled={!!busy}>
+              {busy === to ? MOVES[to].busy : MOVES[to].button}
+            </button>
+          ))}
+        </div>
+      </div>
+      <input
+        className="move-note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder={first.noteHint}
+        disabled={!!busy}
+        aria-label="Note"
+      />
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
 /** Each approver in order, and where each one stands: approved (when), waiting now, or still to come. */
 function ApprovalChain({ r }: { r: PurchaseRequest }) {
   return (
@@ -286,6 +366,9 @@ const ACTIONS: Record<string, string> = {
   returned: 'Returned for changes',
   declined: 'Declined',
   resubmitted: 'Resubmitted',
+  ordered: 'Ordered',
+  received: 'Received',
+  closed: 'Closed',
 };
 
 /** For an approver's decision, which approver made it, from the step the request was waiting on. */

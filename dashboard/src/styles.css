@@ -196,3 +196,10 @@ button.danger-outline { background: #fff; color: var(--error); border: 1px solid
 .small-button { padding: 6px 12px; font-size: 14px; }
 .assign { display: flex; gap: 8px; flex-wrap: wrap; }
 .assign input { min-width: 260px; }
+
+/* "All requests" filters */
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; margin: 16px 0 0; padding: 12px; background: #f9fafb; border-radius: 8px; }
+.filters label { font-size: 13px; }
+.filters-foot { grid-column: 1 / -1; margin: 0; }
+.waited { color: var(--wait); margin-top: 2px; }
+.move-note { margin-top: 10px; }
