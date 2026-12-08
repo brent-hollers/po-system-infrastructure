@@ -1,0 +1,286 @@
+{
+  "name": "Dashboard API - Reference Data",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "dashboard-api/reference-data",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://purchases.smaschool.org,http://localhost:5173"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e9d79f8f-35e5-5e46-ace1-6f249500d30c",
+      "name": "GET dashboard-api/reference-data",
+      "webhookId": "c51f040f-630b-5fcd-ac06-66ad931bec6b"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DashVerifySignIn",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "authorization": "={{ $json.headers.authorization }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "authorization",
+              "displayName": "authorization",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "4e7d16e3-fb3f-5c48-a657-4344a057b159",
+      "name": "Verify Sign-In"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "21756510-2936-5208-aae1-6ade8ada4949",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "ba572827-d8ab-5da9-a6ba-cd56698537c1",
+      "name": "Signed In?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unauthorized', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        200
+      ],
+      "id": "89602df2-dbe6-50bb-a86f-4109ca7e4d10",
+      "name": "401 Unauthorized"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT reference_data($1) AS data;",
+        "options": {
+          "queryReplacement": "={{ [$('Verify Sign-In').first().json.user.email] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "48dad3b4-92ff-50b8-a78e-fb29a8cf3751",
+      "name": "DB - Reference Data",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.data) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "c387a42e-53cd-533d-a9c3-e7deb80d5114",
+      "name": "200 Reference Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The database refused the call. Its messages are written for staff, so pass them on.\nconst j = $input.first().json;\nconst message = typeof j.error === 'string' ? j.error : (j.message || j.error?.message || 'Something went wrong.');\nconst code = j.code || j.error?.code || j.error?.cause?.code || '';\nconst statusCode = { '42501': 403, 'P0002': 404, '55000': 409 }[code]\n  ?? (/not found/i.test(message) ? 404 : /only the current approver/i.test(message) ? 403 : 422);\nreturn [{ json: { statusCode, error: message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        60
+      ],
+      "id": "68eb777b-62e7-547f-a3ce-3cecda82de0b",
+      "name": "Explain Error"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        60
+      ],
+      "id": "cab2aaf4-b3bb-5c26-a5fa-41fe96756bb1",
+      "name": "Error Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "GET dashboard-api/reference-data": {
+      "main": [
+        [
+          {
+            "node": "Verify Sign-In",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Sign-In": {
+      "main": [
+        [
+          {
+            "node": "Signed In?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed In?": {
+      "main": [
+        [
+          {
+            "node": "DB - Reference Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB - Reference Data": {
+      "main": [
+        [
+          {
+            "node": "200 Reference Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explain Error": {
+      "main": [
+        [
+          {
+            "node": "Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "DashApiRefData01",
+  "tags": []
+}

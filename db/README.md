@@ -29,12 +29,18 @@ staff member's email and decides for itself what that person may see or do.
 | `submit_request(email, name, request jsonb)` | Validates the form, assigns the next fiscal-year Request Number (`PR-FY27-0001`; the fiscal year starts July 1, school time), builds the Approval Chain from the role assignments, and returns `{ requestId, requestNumber, status, notify }` |
 | `record_decision(email, request_id, 'approve' \| 'return' \| 'decline', note)` | As the current approver only: Approve moves to the next step (Department Approver → Principal) or to Approved; Return (note required) sends it back to the Requester; Decline (reason required) ends it. Returns `{ …, status, notify }`, where `notify` is the next approver, or the Requester for a Return or Decline |
 | `resubmit_request(email, request_id, request jsonb)` | As the Requester only, for a Returned request: saves the edited form (checked like a new one) and resumes the Approval Chain at the approver who Returned it, keeping earlier approvals; if the Accounts now belong to another Department, rebuilds the chain for that Department and starts again. Returns `{ …, status, chainRestarted, notify }` |
-| `list_requests(email, 'mine' \| 'awaiting_me' \| 'department')` | The user's own requests, those waiting on them, or every request (past and present) for the Departments they are Department Approver for |
+| `list_requests(email, 'mine' \| 'awaiting_me' \| 'department' \| 'all')` | The user's own requests, those waiting on them, every request (past and present) for the Departments they are Department Approver for, or every request (`all`: Principal, Accounts Payable and Admin only) |
 | `get_request(email, request_id)` | One request with Line Items, Vendor, Approval Chain and history (with Return notes and Decline reasons), `canApprove` and `canResubmit`, or `NULL` if the user may not see it |
+| `reference_data(email)` | Every Department, Account and Vendor, inactive ones included (Accounts Payable only) |
+| `save_reference_data(email, kind, record jsonb)` | Adds (no id) or edits a `department`, `account` or `vendor`; keys left out keep their value. Nothing is deleted: `active: false` takes it off the form and past requests keep it. Deactivating a Department deactivates its Accounts; an Account already on a request can't change code or Department (Accounts Payable only) |
+| `role_assignments(email)` | Every role assignment and Department (Admin only) |
+| `change_role_assignment(email, change jsonb)` | `{ action: 'assign', email, role, departmentId? }` or `{ action: 'unassign', roleAssignmentId }`. The Principal and each Department's Department Approver have one holder, so assigning replaces them; Accounts Payable and Admin may have several. The Principal and the last Admin can't be removed. New Approval Chains use the new holders; chains already built keep theirs (Admin only) |
 
 Status changes happen only inside these functions, through `set_request_status()`, which also
 writes the audit log in the same transaction. A trigger refuses any other `UPDATE` of a request's
-status, and the audit log refuses `UPDATE` and `DELETE` (ADR-0001). Errors use SQLSTATE `22023`
+status, and the audit log refuses `UPDATE` and `DELETE` (ADR-0001). Changes to Accounts,
+Departments, Vendors and role assignments are written, with who made them and the record before
+and after, to `admin_audit_log`, which is append-only too. Errors use SQLSTATE `22023`
 for form checks, `42501` for permission, `P0002` for a request the user can't see and `55000`
 for a request in the wrong state; their messages are written to be shown to staff.
 

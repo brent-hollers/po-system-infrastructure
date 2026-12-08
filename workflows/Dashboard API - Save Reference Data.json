@@ -1,0 +1,287 @@
+{
+  "name": "Dashboard API - Save Reference Data",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "dashboard-api/save-reference-data",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://purchases.smaschool.org,http://localhost:5173"
+        },
+        "httpMethod": "POST"
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1f5e280f-cf2e-55a7-ab5c-bf4ee6d9449a",
+      "name": "POST dashboard-api/save-reference-data",
+      "webhookId": "db85488c-a13e-533e-ac1e-5df11ecafe5e"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DashVerifySignIn",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "authorization": "={{ $json.headers.authorization }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "authorization",
+              "displayName": "authorization",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "883ba6a1-aec1-525e-a6b0-ebf864ce3e0a",
+      "name": "Verify Sign-In"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cf5f051e-418a-5371-a378-6d99f0f83108",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "3ba2fe17-6d44-5cc5-a5e1-febd0ed1b354",
+      "name": "Signed In?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unauthorized', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        200
+      ],
+      "id": "a3c0bd76-1cd7-5732-adb6-535d8e3644a7",
+      "name": "401 Unauthorized"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT save_reference_data($1, $2, $3::jsonb) AS saved;",
+        "options": {
+          "queryReplacement": "={{ [$('Verify Sign-In').first().json.user.email, String($('POST dashboard-api/save-reference-data').first().json.body?.kind ?? ''), JSON.stringify($('POST dashboard-api/save-reference-data').first().json.body?.record ?? {})] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "3b627e65-c598-5373-a533-c5d78731bece",
+      "name": "DB - Save Reference Data",
+      "credentials": {
+        "postgres": {
+          "name": "Purchasing DB"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.saved) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "6b7c72ae-30c3-5ebc-a441-95b4518cef3a",
+      "name": "200 Saved"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The database refused the call. Its messages are written for staff, so pass them on.\nconst j = $input.first().json;\nconst message = typeof j.error === 'string' ? j.error : (j.message || j.error?.message || 'Something went wrong.');\nconst code = j.code || j.error?.code || j.error?.cause?.code || '';\nconst statusCode = { '42501': 403, 'P0002': 404, '55000': 409 }[code]\n  ?? (/not found/i.test(message) ? 404 : /only the current approver/i.test(message) ? 403 : 422);\nreturn [{ json: { statusCode, error: message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        60
+      ],
+      "id": "22fe20c0-ad2d-5ea2-a299-241b666c421f",
+      "name": "Explain Error"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        60
+      ],
+      "id": "3b9d3431-3ee4-5f85-a0ab-393b928fd82f",
+      "name": "Error Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "POST dashboard-api/save-reference-data": {
+      "main": [
+        [
+          {
+            "node": "Verify Sign-In",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Sign-In": {
+      "main": [
+        [
+          {
+            "node": "Signed In?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed In?": {
+      "main": [
+        [
+          {
+            "node": "DB - Save Reference Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB - Save Reference Data": {
+      "main": [
+        [
+          {
+            "node": "200 Saved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explain Error": {
+      "main": [
+        [
+          {
+            "node": "Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "DashApiRefSave01",
+  "tags": []
+}
