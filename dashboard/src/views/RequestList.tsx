@@ -24,9 +24,16 @@ const COPY = {
     title: 'Department requests',
     empty: 'No Purchase Requests have been submitted for your Department yet.',
   },
+  all: {
+    title: 'All requests',
+    empty: 'No Purchase Requests have been submitted yet.',
+  },
 };
 
-/** "My requests" for a Requester, an approver's queue, or every request for a Department Approver's Department. */
+/**
+ * "My requests" for a Requester, an approver's queue, every request for a Department Approver's
+ * Department, or every request (the Principal, Accounts Payable and the Admin).
+ */
 export function RequestList({ api, onUnauthorized, scope, departments }: Props) {
   const [state, reload] = useLoad(() => api.listRequests(scope), onUnauthorized, [api, scope]);
   const copy = COPY[scope];

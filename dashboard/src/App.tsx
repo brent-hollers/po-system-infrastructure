@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFor, getMe, UnauthorizedError, type Me } from './api';
+import { apiFor, getMe, UnauthorizedError, type Me, type Role } from './api';
 import { config } from './config';
 import { loadGoogleId } from './google';
 import { roleLabel, sortRoles } from './roles';
 import { linkProps, useRoute, type Route } from './router';
 import { EditRequest, NewRequest } from './views/NewRequest';
+import { ReferenceData } from './views/ReferenceData';
 import { RequestDetail } from './views/RequestDetail';
 import { RequestList } from './views/RequestList';
+import { RoleAssignments } from './views/RoleAssignments';
 
 type State =
   | { kind: 'starting' }
@@ -116,6 +118,9 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
   const api = useMemo(() => apiFor(idToken), [idToken]);
   const isApprover = me.roles.some((r) => r.role === 'principal' || r.role === 'department_approver');
   const approvesFor = me.roles.filter((r) => r.role === 'department_approver').map((r) => r.departmentName ?? '');
+  const holds = (role: Role) => me.roles.some((r) => r.role === role);
+  // The tabs only tidy the screen; the database refuses anyone else.
+  const seesAll = holds('principal') || holds('accounts_payable') || holds('admin');
 
   const tab = (to: Route, label: string) => (
     <a className={route.page === to.page ? 'tab active' : 'tab'} {...linkProps(to)}>
@@ -130,6 +135,9 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
         {tab({ page: 'new-request' }, 'New request')}
         {isApprover && tab({ page: 'queue' }, 'Waiting on me')}
         {approvesFor.length > 0 && tab({ page: 'department' }, approvesFor.length === 1 ? approvesFor[0] : 'My Departments')}
+        {seesAll && tab({ page: 'all-requests' }, 'All requests')}
+        {holds('accounts_payable') && tab({ page: 'reference-data' }, 'Accounts & Vendors')}
+        {holds('admin') && tab({ page: 'roles' }, 'Roles')}
         <span className="who-small" title={sortRoles(me.roles).map(roleLabel).join(', ')}>
           {me.user.name}
         </span>
@@ -140,6 +148,9 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
         {route.page === 'department' && (
           <RequestList api={api} onUnauthorized={onUnauthorized} scope="department" departments={approvesFor} />
         )}
+        {route.page === 'all-requests' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="all" />}
+        {route.page === 'reference-data' && <ReferenceData api={api} onUnauthorized={onUnauthorized} />}
+        {route.page === 'roles' && <RoleAssignments api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'new-request' && <NewRequest api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'request' && <RequestDetail api={api} onUnauthorized={onUnauthorized} id={route.id} />}
         {route.page === 'edit-request' && <EditRequest api={api} onUnauthorized={onUnauthorized} id={route.id} />}

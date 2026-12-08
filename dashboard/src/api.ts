@@ -13,8 +13,11 @@ export interface Me {
   roles: RoleAssignment[];
 }
 
-/** Which list: the user's own, their approval queue, or their Department's (Department Approvers). */
-export type ListScope = 'mine' | 'awaiting-me' | 'department';
+/**
+ * Which list: the user's own, their approval queue, their Department's (Department Approvers),
+ * or every request (the Principal, Accounts Payable and the Admin).
+ */
+export type ListScope = 'mine' | 'awaiting-me' | 'department' | 'all';
 
 export type RequestType = 'po_request' | 'direct_purchase' | 'reimbursement';
 
@@ -155,6 +158,58 @@ export interface Submitted {
   status: RequestStatus;
 }
 
+// ── Reference data (Accounts Payable) ─────────────────────────────────────────
+export interface DepartmentRecord {
+  departmentId: number;
+  name: string;
+  active: boolean;
+}
+
+export interface AccountRecord {
+  accountId: number;
+  code: string;
+  name: string | null;
+  departmentId: number;
+  department: string;
+  active: boolean;
+  /** Already on a Purchase Request: its code and Department can't change. */
+  used: boolean;
+}
+
+export interface VendorRecord extends Vendor {
+  verified: boolean;
+  active: boolean;
+}
+
+export interface ReferenceData {
+  departments: DepartmentRecord[];
+  accounts: AccountRecord[];
+  vendors: VendorRecord[];
+}
+
+export type ReferenceKind = 'department' | 'account' | 'vendor';
+
+// ── Role assignments (Admin) ─────────────────────────────────────────────────
+export type AssignableRole = Exclude<Role, 'requester'>;
+
+export interface RoleHolder {
+  roleAssignmentId: number;
+  role: AssignableRole;
+  departmentId: number | null;
+  departmentName: string | null;
+  email: string;
+  name: string | null;
+}
+
+export interface RoleAssignments {
+  assignments: RoleHolder[];
+  departments: DepartmentRecord[];
+}
+
+export type RoleChange =
+  | { action: 'assign'; email: string; role: AssignableRole; departmentId?: number }
+  | { action: 'unassign'; roleAssignmentId: number };
+
 export class UnauthorizedError extends Error {}
 export class NotFoundError extends Error {}
 
@@ -196,6 +251,12 @@ export function apiFor(idToken: string) {
     /** Resubmit a Returned request with the edited form. */
     resubmitRequest: (requestId: number, request: NewRequest) =>
       call<Submitted & { chainRestarted: boolean }>('resubmit-request', idToken, { ...request, requestId }),
+    referenceData: () => call<ReferenceData>('reference-data', idToken),
+    /** Add (no id in the record) or edit a Department, Account or Vendor; returns it as saved. */
+    saveReferenceData: <T,>(kind: ReferenceKind, record: Record<string, unknown>) =>
+      call<T>('save-reference-data', idToken, { kind, record }),
+    roleAssignments: () => call<RoleAssignments>('role-assignments', idToken),
+    changeRoleAssignment: (change: RoleChange) => call<RoleAssignments>('change-role-assignment', idToken, change),
   };
 }
 
