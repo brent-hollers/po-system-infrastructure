@@ -202,8 +202,9 @@ SELECT throws_ok(
 
 SELECT is(
     (record_decision('clf@smaschool.org', pg_temp.id('first'), 'approve')) - 'requestId',
-    '{"requestNumber": "PR-FY27-0001", "status": "approved", "notify": []}'::jsonb,
-    'the Principal approves a Principal-only request: it is Approved');
+    '{"requestNumber": "PR-FY27-0001", "status": "approved",
+      "notify": [{"email": "teacher@smaschool.org", "name": "Terry Teacher", "reason": "approved"}]}'::jsonb,
+    'the Principal approves a Principal-only request: it is Approved and the Requester is emailed');
 
 SELECT throws_ok(
     format($$ SELECT record_decision('clf@smaschool.org', %s, 'approve') $$, pg_temp.id('first')),

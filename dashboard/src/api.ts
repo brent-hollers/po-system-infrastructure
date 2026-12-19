@@ -15,9 +15,10 @@ export interface Me {
 
 /**
  * Which list: the user's own, their approval queue, their Department's (Department Approvers),
- * or every request (the Principal, Accounts Payable and the Admin).
+ * every request (the Principal, Accounts Payable and the Admin), or Accounts Payable's action
+ * views: approved Direct Purchases to buy, and Ordered requests not yet Received (both oldest first).
  */
-export type ListScope = 'mine' | 'awaiting-me' | 'department' | 'all';
+export type ListScope = 'mine' | 'awaiting-me' | 'department' | 'all' | 'to-order' | 'awaiting-receipt';
 
 export type RequestType = 'po_request' | 'direct_purchase' | 'reimbursement';
 
@@ -33,6 +34,9 @@ export type RequestStatus =
   | 'closed'
   | 'declined'
   | 'cancelled';
+
+/** A status move after approval, made with transition_status. */
+export type StatusMove = 'ordered' | 'received' | 'closed';
 
 export interface Account {
   accountId: number;
@@ -70,6 +74,8 @@ export interface RequestSummary {
   requester_name: string | null;
   total: number;
   submitted_at: string;
+  /** When the request reached its current status. */
+  status_changed_at: string | null;
 }
 
 export interface LineItem {
@@ -128,6 +134,8 @@ export interface PurchaseRequest {
   canApprove: boolean;
   /** The signed-in user is the Requester and the request is Returned. */
   canResubmit: boolean;
+  /** The status moves the signed-in user may make now, e.g. ['ordered'] for Accounts Payable. */
+  statusMoves: StatusMove[];
 }
 
 export interface NewLineItem {
@@ -251,6 +259,9 @@ export function apiFor(idToken: string) {
     /** Resubmit a Returned request with the edited form. */
     resubmitRequest: (requestId: number, request: NewRequest) =>
       call<Submitted & { chainRestarted: boolean }>('resubmit-request', idToken, { ...request, requestId }),
+    /** Mark a request Ordered, Received or Closed, with an optional note. */
+    updateStatus: (requestId: number, status: StatusMove, note = '') =>
+      call<Submitted>('update-status', idToken, { requestId, status, note }),
     referenceData: () => call<ReferenceData>('reference-data', idToken),
     /** Add (no id in the record) or edit a Department, Account or Vendor; returns it as saved. */
     saveReferenceData: <T,>(kind: ReferenceKind, record: Record<string, unknown>) =>

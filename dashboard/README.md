@@ -21,6 +21,13 @@ resolves the user's roles from Postgres with `roles_for(email)`.
 | `/dashboard/requests/<id>/edit` | the Requester, while Returned | The request form, filled in from the request (each Line Item on its own Account), with the approver's note above it; **Resubmit request** |
 | `/dashboard/queue` | Principal, Department Approvers | **Waiting on me**: requests whose current Approval Chain step is you |
 | `/dashboard/department` | Department Approvers | Every request for the Department you approve for, past and present (the tab is named for the Department, e.g. **Fine Arts**) |
+| `/dashboard/all` | Principal, Accounts Payable, Admin | **All requests** with their current status, filtered by status, Request Type, Department, Vendor and submitted date; each opens to its full status history |
+| `/dashboard/to-order` | Accounts Payable | **To order**: approved Direct Purchases to buy on the school card, oldest approval first |
+| `/dashboard/awaiting-receipt` | Accounts Payable | **Not yet Received**: Ordered requests not yet Received, the longest-waiting first, with how long each has waited |
+
+On a request's page, **Mark Ordered**, **Mark Received** and **Mark Closed** (with an optional note)
+appear when the database says the signed-in user may make that move: Ordered and Closed for
+Accounts Payable, Received for the Requester or Accounts Payable.
 
 The dashboard checks nothing that matters: who can see or approve a request is decided by the
 database, and a page shows "not found" for a request the user may not see.
@@ -208,3 +215,27 @@ Line Item; only the dashboard form changed.
 - [ ] As rmiller@, **Return** a new two-Account Fine Arts request; as the Requester, **Edit and
       resubmit** shows each Line Item on its own Account (`SMOKE-FA-100`, `SMOKE-FA-200`); resubmit
       without changes: it goes back to rmiller@ with both Accounts kept
+
+## Manual smoke checklist: Direct Purchase fulfilment (#8)
+
+After applying the migration (`./db/migrate-rds.ps1 -Action up`), importing
+`Dashboard API - Update Status.json` and re-importing `Purchasing - Notify.json` (see
+[workflows/README.md](../workflows/README.md#import-one-time)), with the smoke fixtures from #4 loaded:
+
+- [ ] As a staff member with no roles, submit a Direct Purchase on `SMOKE-100`; clf@ approves it
+- [ ] The Requester receives one **Approved** email linking to `/dashboard/requests/<id>`
+- [ ] As Accounts Payable (pdelpilar@), **All requests** lists it as **Approved**; the Status, Request
+      Type, Department, Vendor and date filters each narrow the list, and **Clear filters** restores it
+- [ ] **To order** lists it with *Approved … · N days ago*
+- [ ] As the Requester, its page shows no **Mark Ordered** button; forcing
+      `POST dashboard-api/update-status` `{ "requestId": <id>, "status": "ordered" }` with their token returns **403**
+- [ ] As Accounts Payable, forcing `{ "status": "received" }` returns **409** (*… is Approved, so it can't be marked Received*)
+- [ ] As Accounts Payable, type a note and click **Mark Ordered**: status **Ordered**; it leaves **To order**
+      and appears in **Not yet Received**
+- [ ] The Requester receives one **Ordered** email quoting the note, linking to the request
+- [ ] As clf@, the request shows no **Mark Received** button
+- [ ] As the Requester, click **Mark Received**: status **Received**; it leaves **Not yet Received**
+- [ ] As Accounts Payable, click **Mark Closed**: status **Closed**; no buttons remain, and forcing
+      `{ "status": "ordered" }` returns **409**
+- [ ] The timeline shows *Submitted*, *Approved*, *Ordered* (with the note), *Received* and *Closed*,
+      each with who and when

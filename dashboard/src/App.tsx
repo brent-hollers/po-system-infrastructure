@@ -136,6 +136,8 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
         {isApprover && tab({ page: 'queue' }, 'Waiting on me')}
         {approvesFor.length > 0 && tab({ page: 'department' }, approvesFor.length === 1 ? approvesFor[0] : 'My Departments')}
         {seesAll && tab({ page: 'all-requests' }, 'All requests')}
+        {holds('accounts_payable') && tab({ page: 'to-order' }, 'To order')}
+        {holds('accounts_payable') && tab({ page: 'awaiting-receipt' }, 'Not yet Received')}
         {holds('accounts_payable') && tab({ page: 'reference-data' }, 'Accounts & Vendors')}
         {holds('admin') && tab({ page: 'roles' }, 'Roles')}
         <span className="who-small" title={sortRoles(me.roles).map(roleLabel).join(', ')}>
@@ -149,6 +151,10 @@ function SignedIn({ me, idToken, onUnauthorized }: { me: Me; idToken: string; on
           <RequestList api={api} onUnauthorized={onUnauthorized} scope="department" departments={approvesFor} />
         )}
         {route.page === 'all-requests' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="all" />}
+        {route.page === 'to-order' && <RequestList api={api} onUnauthorized={onUnauthorized} scope="to-order" />}
+        {route.page === 'awaiting-receipt' && (
+          <RequestList api={api} onUnauthorized={onUnauthorized} scope="awaiting-receipt" />
+        )}
         {route.page === 'reference-data' && <ReferenceData api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'roles' && <RoleAssignments api={api} onUnauthorized={onUnauthorized} />}
         {route.page === 'new-request' && <NewRequest api={api} onUnauthorized={onUnauthorized} />}

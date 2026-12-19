@@ -145,11 +145,12 @@ SELECT results_eq(
               ('rmiller@smaschool.org', 'approved', 'awaiting_department_approver', 'awaiting_principal', 'Fine by me') $$,
     'the Principal''s timeline shows the Department Approver''s approval and note');
 
--- Step 2: the Principal approves; nobody else is emailed.
+-- Step 2: the Principal approves; the Requester is emailed that it is fully approved (#8).
 SELECT is(
     (record_decision('clf@smaschool.org', pg_temp.id('art'), 'approve')) - 'requestId',
-    jsonb_build_object('requestNumber', pg_temp.no('art'), 'status', 'approved', 'notify', '[]'::jsonb),
-    'the Principal''s approval completes the chain: Approved');
+    jsonb_build_object('requestNumber', pg_temp.no('art'), 'status', 'approved',
+                       'notify', '[{"email": "teacher@smaschool.org", "name": "Terry Teacher", "reason": "approved"}]'::jsonb),
+    'the Principal''s approval completes the chain: Approved, and the Requester is emailed');
 SELECT is(
     (SELECT jsonb_agg(s->>'decision' ORDER BY (s->>'step')::int)
        FROM jsonb_array_elements((get_request('teacher@smaschool.org', pg_temp.id('art')))->'approvalChain') s),
